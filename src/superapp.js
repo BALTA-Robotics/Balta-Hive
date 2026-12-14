@@ -24,6 +24,8 @@ export function parseQuantity(q) {
   return m ? { quantity: Number(m[1]), unit: m[2].trim().slice(0, 40) } : { quantity: null, unit: '' };
 }
 
+const SUGGESTIONS = '/inventory/hive/suggestions';
+const DAILY = '/inventory/hive/daily-summary';
 const STOCK_KIND = { set: 'SET', add: 'ADD', remove: 'REMOVE', out: 'SET' };
 
 // apply() içinden çağrılır: bir analiz sonucundaki stok / alınacak / alındı kayıtlarını gönderim kutusuna koyar. Hata verirse analizi bozmaz.
@@ -34,7 +36,7 @@ export function enqueueFromUpdate(groupJid, u) {
   const add = (kind, item, quantity, unit, sender) => {
     if (!item) return;
     try {
-      const id = store.outboxAdd({ kind, item_text: String(item).slice(0, 200), quantity, unit: unit || '', group_label: group.slice(0, 150), sender_name: (sender || '').slice(0, 150), source_note: '' });
+      const id = store.outboxAdd({ path: SUGGESTIONS, body: { kind, item_text: String(item).slice(0, 200), quantity, unit: unit || '', group_label: group.slice(0, 150), sender_name: (sender || '').slice(0, 150), source_note: '' } });
       n++;
     } catch (e) { console.error('[superapp] kutuya eklenemedi:', e.message); }
   };
@@ -48,6 +50,36 @@ export function enqueueFromUpdate(groupJid, u) {
   return n;
 }
 
+// ---------- günlük özet ----------
+const istanbulDate = (d = new Date()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' }).format(d);
+const istanbulHour = (d = new Date()) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', hour: '2-digit', hour12: false }).format(d)) % 24;
+const clip = (v, n) => String(v ?? '').slice(0, n);
+
+// Bugünün özeti, süper uygulamanın beklediği biçimde: başlıklar, ürün adları ve sayılar. Mesaj metni, "detay" alanı ve gönderen adları yok.
+export function buildDailySummary(date = istanbulDate()) {
+  const d = store.daySummary();
+  return {
+    date,
+    message_count: d.mesaj,
+    new_emergencies: d.acil_yeni.slice(0, 50).map((e) => ({ title: clip(e.title, 200), severity: ['kritik', 'yuksek', 'orta'].includes(e.severity) ? e.severity : 'orta' })),
+    resolved_emergencies: d.acil_cozulen.slice(0, 50).map((e) => clip(e.title, 200)),
+    bought: d.alinan.slice(0, 50).map((p) => ({ item: clip(p.item, 200), quantity: p.quantity == null ? null : clip(p.quantity, 60) })),
+    low_stock: d.az_stok.slice(0, 50).map((s) => ({ item: clip(s.item, 200), quantity: s.quantity ?? null, unit: clip(s.unit, 40), min_qty: s.min_qty ?? null })),
+  };
+}
+
+// Günde bir kez (SUPERAPP_DAILY_HOUR, İstanbul saati, varsayılan 21) özeti gönderim kutusuna koyar. O gün zaten konduysa ve Hive o saatten sonra
+// yeniden açıldıysa tekrar koymaz.
+export function maybeEnqueueDaily(now = new Date()) {
+  if (!enabled()) return false;
+  const hour = Number(process.env.SUPERAPP_DAILY_HOUR ?? 21);
+  const today = istanbulDate(now);
+  if (istanbulHour(now) < hour || store.getSetting('superapp_daily_last') === today) return false;
+  store.outboxAdd({ path: DAILY, body: buildDailySummary(today) });
+  store.setSetting('superapp_daily_last', today);
+  return true;
+}
+
 let running = false;
 // Bekleyenleri sırayla gönderir. Ağ hatasında / 5xx'te durur (sonraki turda tekrar); 400/422 ise o kayıt kalıcı reddedilir.
 export async function flush(fetchImpl = fetch) {
@@ -56,10 +88,12 @@ export async function flush(fetchImpl = fetch) {
   let sent = 0, failed = 0;
   try {
     for (const row of store.outboxPending()) {
-      const body = { ...JSON.parse(row.payload), external_id: `hive-${instanceId()}-${row.id}` };
+      const { path: route, body: data } = JSON.parse(row.payload);
+      // a suggestion gets a stable id (sending it twice never makes a second one); the daily summary is replaced per date on the superapp
+      const body = route === SUGGESTIONS ? { ...data, external_id: `hive-${instanceId()}-${row.id}` } : data;
       let res;
       try {
-        res = await fetchImpl(`${url()}/inventory/hive/suggestions`, {
+        res = await fetchImpl(`${url()}${route}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-HIVE-API-KEY': key() },
           body: JSON.stringify(body),
@@ -79,7 +113,8 @@ export async function flush(fetchImpl = fetch) {
 export function startSuperapp(everyMs = 30_000) {
   if (!enabled()) { console.log('[superapp] SUPERAPP_URL / SUPERAPP_HIVE_KEY yok: süper uygulamaya gönderim kapalı'); return; }
   console.log(`[superapp] öneriler ${url()} adresine gönderilecek`);
-  const tick = () => flush().then((r) => r.failed && console.warn('[superapp] gönderilemeyenler var, tekrar denenecek:', JSON.stringify(store.outboxCounts()))).catch((e) => console.error('[superapp]', e.message));
-  setInterval(tick, everyMs);
-  setTimeout(tick, 5000);
+  const tick = () => { try { maybeEnqueueDaily(); } catch (e) { console.error('[superapp] günlük özet:', e.message); } return flush(); };
+  const run = () => tick().then((r) => r.failed && console.warn('[superapp] gönderilemeyenler var, tekrar denenecek:', JSON.stringify(store.outboxCounts()))).catch((e) => console.error('[superapp]', e.message));
+  setInterval(run, everyMs);
+  setTimeout(run, 5000);
 }

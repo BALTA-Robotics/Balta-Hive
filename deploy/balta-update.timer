@@ -1,0 +1,10 @@
+[Unit]
+Description=Balta Hive: look for a newer version every few minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

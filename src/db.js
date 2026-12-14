@@ -279,7 +279,7 @@ export function daySummary() {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' }).format(new Date());
   const q = (sql, ...a) => db.prepare(sql).all(...a);
   return {
-    acil_yeni: q('SELECT id, title FROM emergencies WHERE created_at >= ?', start),
+    acil_yeni: q('SELECT id, title, severity FROM emergencies WHERE created_at >= ?', start),
     acil_cozulen: q("SELECT id, title FROM emergencies WHERE resolved_at >= ?", start),
     is_yapilan: q("SELECT id, text FROM todos WHERE status = 'yapildi' AND done_at >= ?", start),
     is_bugun: q("SELECT id, text, due FROM todos WHERE status = 'acik' AND substr(due, 1, 10) = ?", today),

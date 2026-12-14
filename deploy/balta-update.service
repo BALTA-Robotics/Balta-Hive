@@ -1,0 +1,12 @@
+# Checks whether the repository has a newer version and, if so, updates Hive (pull, install, restart, check, roll back on failure; see update.sh).
+# Installed by deploy/setup-update.sh, which fills in the checkout's path. Runs as root (it has to restart Hive); git and npm run as the checkout's owner.
+[Unit]
+Description=Balta Hive: update when there is a newer version
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/balta-update
+ExecStart=/bin/sh __DIR__/deploy/update.sh
+TimeoutStartSec=30min

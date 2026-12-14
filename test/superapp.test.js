@@ -28,7 +28,7 @@ test('an analysis result becomes one suggestion per stock / to-buy / bought reco
     bought: [{ item: 'boya', quantity: null, person: 'Can' }],
   });
   assert.equal(n, 4);
-  const rows = store.outboxPending().map((r) => JSON.parse(r.payload));
+  const rows = store.outboxPending().map((r) => JSON.parse(r.payload).body);
   assert.deepEqual(rows.map((r) => [r.kind, r.item_text, r.quantity]), [['ADD', 'çimento', 5], ['SET', 'eldiven', 0], ['TO_BUY', 'vida', 20], ['BOUGHT', 'boya', null]]);
   assert.equal(rows[2].group_label, 'Atölye');
   assert.equal(rows[2].sender_name, 'Ayşe');
@@ -73,4 +73,31 @@ test('nothing is queued or sent when the superapp is not configured', async () =
   assert.equal(sa.enqueueFromUpdate('g1', { stock_updates: [{ item: 'a', change: 'set', quantity: 1 }] }), 0);
   assert.deepEqual(await sa.flush(async () => assert.fail('must not call')), { sent: 0, failed: 0 });
   process.env.SUPERAPP_HIVE_KEY = keep;
+});
+
+test('the daily summary is built from today\'s records without message text, and is queued once a day after the set hour', async () => {
+  store.db.exec('DELETE FROM emergencies; DELETE FROM purchases; DELETE FROM stock');
+  store.db.prepare("INSERT OR REPLACE INTO groups (jid, name, selected, allowed) VALUES ('g1', 'Atölye', 1, 1)").run();
+  store.addEmergency('g1', { title: 'Su kaçağı', detail: 'Ayşe: SECRET detail text', severity: 'kritik' });
+  store.markBought('g1', { item: 'vida', quantity: '20 adet', person: 'Can', note: null });
+  store.applyStock({ item: 'eldiven', change: 'set', quantity: 0, unit: 'çift' });
+  const s = sa.buildDailySummary('2026-12-14');
+  assert.equal(s.date, '2026-12-14');
+  assert.deepEqual(s.new_emergencies, [{ title: 'Su kaçağı', severity: 'kritik' }]);
+  assert.deepEqual(s.bought, [{ item: 'vida', quantity: '20 adet' }]);
+  assert.deepEqual(s.low_stock.map((x) => x.item), ['eldiven']);
+  assert.ok(!JSON.stringify(s).includes('SECRET'));
+
+  store.db.exec("DELETE FROM settings WHERE key = 'superapp_daily_last'");
+  process.env.SUPERAPP_DAILY_HOUR = '21';
+  const before = new Date('2026-12-14T17:00:00Z'); // 20:00 in Istanbul
+  const after = new Date('2026-12-14T18:30:00Z'); // 21:30 in Istanbul
+  assert.equal(sa.maybeEnqueueDaily(before), false);
+  assert.equal(sa.maybeEnqueueDaily(after), true);
+  assert.equal(sa.maybeEnqueueDaily(after), false); // once per day
+  const sent = [];
+  await sa.flush(async (u, o) => { sent.push([u, JSON.parse(o.body)]); return res(201); });
+  assert.equal(sent[0][0], 'https://app.example/api/v1/inventory/hive/daily-summary');
+  assert.equal(sent[0][1].date, '2026-12-14');
+  assert.equal(sent[0][1].external_id, undefined);
 });

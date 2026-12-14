@@ -217,3 +217,27 @@ src/db.js        SQLite veritabanı
 src/web.js       web paneli API'si
 public/          panel arayüzü
 ```
+
+## Kendi kendini güncelleme
+
+Sunucu, deponun takip ettiği dalda yeni bir commit olduğunda kendini günceller (kapı terminalinin güncelleyicisiyle aynı yöntem):
+yeni sürümü çeker, gerekirse paketleri kurar, kodun çalışır olduğunu denetler, Balta'yı yeniden başlatır ve **yeni sürüm ayakta kalmazsa ya da panel yanıt vermezse eski sürüme geri döner**.
+Veri klasörü (`data/`, WhatsApp oturumu dahil) ve `.env` hiçbir zaman değişmez. Sadece ileri sarar (ayrışmış bir kopyaya dokunmaz), yerel düzenlemelerin üstüne yazmaz ve hatalı bir commit'i dakikada bir yeniden denemez.
+
+```bash
+sudo bash deploy/setup-update.sh        # bir kez: servis + zamanlayıcıyı kurar (5 dakikada bir bakar)
+sudo systemctl start balta-update       # hemen bak
+journalctl -u balta-update -f           # izle
+cat /var/lib/balta-update/last          # son sonuç
+sudo sh deploy/update.sh --force        # yeni bir şey olmasa da yeniden kur (başarısız bir commit'i de tekrar dener)
+```
+
+Hangi depoyu / dalı izleyeceği, kopyanın `origin` ve bulunduğu dal olur (kendi fork'unuzu izletmek için `git remote set-url origin ...`). Ayarlar: `/etc/default/balta-update`
+(`BALTA_BRANCH`, `BALTA_STAY_UP`, `BALTA_HEALTH_URL`). Bilgisayarda `/usr/local/bin/hive-beep` varsa güncelleme sonucunda kısa bir bip çalar.
+Testler: `npm test` (güncelleyici, sahte bir git deposu ve sahte `systemctl` ile denenir).
+
+## Süper uygulamaya gönderim
+
+`.env` içinde `SUPERAPP_URL` ve `SUPERAPP_HIVE_KEY` doluysa Balta okuduğu **stok, alınacak ve alınan** kayıtlarını süper uygulamanın stok kontrolüne *öneri* olarak yollar (stok, bir yetkili onaylayana kadar değişmez)
+ve her akşam (`SUPERAPP_DAILY_HOUR`, İstanbul saati, varsayılan 21) o günün özetini gönderir (yeni / çözülen acil başlıkları, alınanlar, azalan stok, mesaj sayısı).
+Mesaj metni hiçbir zaman gönderilmez. Süper uygulamaya ulaşılamazsa kayıtlar sırada bekler ve sonra tekrar denenir. Yön yalnızca Hive → süper uygulamadır.
