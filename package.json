@@ -4,7 +4,8 @@
   "description": "Balta Hive - Balta Robotics (FRC 10213) WhatsApp grup takip asistani",
   "main": "src/index.js",
   "scripts": {
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "test": "node --test test/superapp.test.js"
   },
   "type": "module",
   "dependencies": {

@@ -4,6 +4,7 @@ import { fixTypos, fold, lev } from './yazim.js';
 import { calendarText, parseDeadline, dueString, cleanDue, dueLabel, nowParts } from './tarih.js';
 import { z } from 'zod';
 import * as store from './db.js';
+import * as superapp from './superapp.js';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -908,6 +909,7 @@ export function apply(groupJid, u) {
   if (u.summary) done.push(['ozet', u.summary]);
   for (const n of u.notes || []) done.push(['bilgi', n]);
   for (const [kind, text] of done) store.addLog(groupJid, kind, text);
+  try { superapp.enqueueFromUpdate(groupJid, u); } catch (e) { console.error('[superapp]', e.message); } // süper uygulama kapalıysa veya hata verirse analiz etkilenmez
   return done;
 }
 

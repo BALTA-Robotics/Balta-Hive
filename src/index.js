@@ -4,6 +4,7 @@ import * as store from './db.js';
 import { analyze, apply, PROVIDER, BATCH_LIMIT } from './ai.js';
 import { startWhatsApp } from './whatsapp.js';
 import { startWeb } from './web.js';
+import { startSuperapp } from './superapp.js';
 
 const BATCH_SECONDS = Number(process.env.BATCH_SECONDS || 60); // yedek kontrol; asıl işleme mesaj gelince anında
 const AI_DELAY = Number(process.env.AI_DELAY_MS || 3000);
@@ -61,4 +62,5 @@ console.log(`[AI] Sağlayıcı: ${PROVIDER === 'claude' ? 'Claude API (ücretli)
 startWeb({ processPending, live });
 await startWhatsApp({ onMessage, onCatchUp: () => setTimeout(processPending, 2000) });
 setInterval(processPending, BATCH_SECONDS * 1000);
+startSuperapp();
 console.log('[Balta] Çalışıyor. Mesajlar geldiği anda otomatik işlenir.');

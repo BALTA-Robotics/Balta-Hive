@@ -22,6 +22,17 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT
 );
 
+-- Süper uygulamaya (stok kontrolü) gidecek öneriler: ulaşılamazsa burada bekler, sonra tekrar denenir. Mesaj metni değil, sadece ayıklanan ürün tutulur.
+CREATE TABLE IF NOT EXISTS superapp_outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'bekliyor',  -- bekliyor | gonderildi | reddedildi
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  created_at INTEGER NOT NULL,
+  sent_at INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY,
   group_jid TEXT NOT NULL,
@@ -363,3 +374,12 @@ export const knownSenders = () => db.prepare(`
   SELECT sender_jid AS jid, MAX(sender_alt) AS alt, sender AS name, MAX(ts) AS last_ts, COUNT(*) AS n
   FROM messages WHERE sender_jid IS NOT NULL AND sender_jid != 'owner'
   GROUP BY sender_jid ORDER BY last_ts DESC LIMIT 100`).all();
+
+// ---------- Süper uygulamaya gönderim kutusu (src/superapp.js kullanır) ----------
+export const outboxAdd = (payload) => db.prepare('INSERT INTO superapp_outbox (payload, created_at) VALUES (?, ?)').run(JSON.stringify(payload), now()).lastInsertRowid;
+export const outboxPending = (limit = 20) => db.prepare("SELECT * FROM superapp_outbox WHERE status = 'bekliyor' ORDER BY id LIMIT ?").all(limit);
+export const outboxDone = (id, status, error) =>
+  db.prepare('UPDATE superapp_outbox SET status = ?, attempts = attempts + 1, last_error = ?, sent_at = ? WHERE id = ?').run(status, error || null, status === 'bekliyor' ? null : now(), id);
+export const outboxRetry = (id, error) => db.prepare('UPDATE superapp_outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?').run(String(error).slice(0, 300), id);
+export const outboxPrune = (olderThanMs) => db.prepare("DELETE FROM superapp_outbox WHERE status != 'bekliyor' AND created_at < ?").run(now() - olderThanMs);
+export const outboxCounts = () => Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM superapp_outbox GROUP BY status').all().map((r) => [r.status, r.n]));
