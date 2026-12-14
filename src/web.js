@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
+import * as superapp from './superapp.js';
 import { parseDeadline, dueString, cleanDue, dueLabel } from './tarih.js';
 import { wa, refreshGroups } from './whatsapp.js';
 import { validateOutput, trainingRecord, askBalta } from './ai.js';
@@ -207,7 +208,7 @@ button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:8px;backgr
   const id = (req) => Number(req.params.id);
   app.post('/api/groups/refresh', async (req, res) => { await refreshGroups().catch(() => {}); res.json({ ok: true }); });
   app.post('/api/groups/:jid/select', (req, res) => { store.setSelected(req.params.jid, !!req.body.selected); res.json({ ok: true }); });
-  app.post('/api/emergencies/:id/resolve', (req, res) => { store.resolveEmergency(id(req), 'Panelden kapatıldı'); res.json({ ok: true }); });
+  app.post('/api/emergencies/:id/resolve', (req, res) => { superapp.resolveEmergency(id(req), 'Panelden kapatıldı'); res.json({ ok: true }); });
   app.post('/api/purchases/:id/status', (req, res) => { store.setPurchaseStatus(id(req), req.body.status === 'alindi' ? 'alindi' : 'alinacak'); res.json({ ok: true }); });
   app.delete('/api/purchases/:id', (req, res) => { store.deletePurchase(id(req)); res.json({ ok: true }); });
   // Minimum stok: altına düşünce ürün alınacaklara kendiliğinden girer

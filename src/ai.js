@@ -884,8 +884,8 @@ export function adminPrepass(messages) {
 // Analiz sonucunu veritabanına uygular, yapılanların listesini döner
 export function apply(groupJid, u) {
   const done = [];
-  for (const e of u.emergencies_new) { store.addEmergency(groupJid, e); done.push(['acil', `🚨 ${e.title} — ${e.detail}`]); }
-  for (const e of u.emergencies_resolved) { store.resolveEmergency(e.id, e.note); done.push(['cozuldu', `✅ Acil #${e.id} çözüldü: ${e.note}`]); }
+  for (const e of u.emergencies_new) { const id = store.addEmergency(groupJid, e); superapp.enqueueEmergency(groupJid, { id: Number(id), title: e.title, severity: e.severity, status: 'acik' }); done.push(['acil', `🚨 ${e.title} — ${e.detail}`]); }
+  for (const e of u.emergencies_resolved) { superapp.resolveEmergency(e.id, e.note); done.push(['cozuldu', `✅ Acil #${e.id} çözüldü: ${e.note}`]); }
   for (const s of u.status_updates) { store.upsertStatus(groupJid, s); done.push(['durum', `${s.subject}: ${s.state}`]); }
   for (const s of u.stock_updates) { store.applyStock(s); done.push(['stok', `${s.item} (${s.change}${s.quantity != null ? ' ' + s.quantity : ''})`]); }
   // Minimumun altına düşen ürünler kendiliğinden alınacaklara girer
@@ -897,7 +897,7 @@ export function apply(groupJid, u) {
   for (const p of u.bought) { store.markBought(groupJid, p); done.push(['alindi', `✔ Alındı: ${p.item}`]); }
   for (const op of u.admin_ops || []) {
     const msg = {
-      acil_kapat: () => { store.resolveEmergency(op.id, op.note); return `acil kapatıldı: ${op.label}`; },
+      acil_kapat: () => { superapp.resolveEmergency(op.id, op.note); return `acil kapatıldı: ${op.label}`; },
       stok_ayarla: () => { store.applyStock({ item: op.item, change: 'set', quantity: op.quantity, unit: op.unit }); return `stok düzeltildi: ${op.label}`; },
       stok_sil: () => { store.deleteStock(op.id); return `stoktan silindi: ${op.label}`; },
       liste_sil: () => { store.deletePurchase(op.id); return `alınacaklardan silindi: ${op.label}`; },

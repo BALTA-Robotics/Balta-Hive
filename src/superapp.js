@@ -26,6 +26,7 @@ export function parseQuantity(q) {
 
 const SUGGESTIONS = '/inventory/hive/suggestions';
 const DAILY = '/inventory/hive/daily-summary';
+const EMERGENCIES = '/inventory/hive/emergencies';
 const STOCK_KIND = { set: 'SET', add: 'ADD', remove: 'REMOVE', out: 'SET' };
 
 // apply() içinden çağrılır: bir analiz sonucundaki stok / alınacak / alındı kayıtlarını gönderim kutusuna koyar. Hata verirse analizi bozmaz.
@@ -78,6 +79,24 @@ export function maybeEnqueueDaily(now = new Date()) {
   store.outboxAdd({ path: DAILY, body: buildDailySummary(today) });
   store.setSetting('superapp_daily_last', today);
   return true;
+}
+
+// Kritik ve yüksek acil durumlar hemen gider (süper uygulama bunları yetkililere bildirim olarak yollar); orta olanlar sadece akşam özetinde yer alır.
+// Mesaj metni ya da "detay" gitmez: sadece başlık, önem, grup adı ve durum. Kapanış da aynı kayıt üzerinden (aynı external_id) gider.
+const URGENT = new Set(['kritik', 'yuksek']);
+export function enqueueEmergency(groupJid, e) {
+  if (!enabled() || !e || !URGENT.has(e.severity)) return false;
+  try {
+    store.outboxAdd({ path: EMERGENCIES, body: { external_id: `hive-${instanceId()}-e${e.id}`, title: clip(e.title, 200), severity: e.severity, group_label: clip(store.groupName(groupJid) || '', 150), status: e.status === 'cozuldu' ? 'cozuldu' : 'acik' } });
+    return true;
+  } catch (err) { console.error('[superapp] acil durum kutuya eklenemedi:', err.message); return false; }
+}
+
+// Bir acil durumu kapatır (analizden, panelden ya da yetkili komutundan) ve kapanışı süper uygulamaya da bildirir. Üç yer de bunu kullanır.
+export function resolveEmergency(id, note) {
+  store.resolveEmergency(id, note);
+  const row = store.getEmergency(id);
+  if (row) enqueueEmergency(row.group_jid, { ...row, status: 'cozuldu' });
 }
 
 let running = false;

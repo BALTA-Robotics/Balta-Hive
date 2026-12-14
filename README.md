@@ -240,4 +240,5 @@ Testler: `npm test` (güncelleyici, sahte bir git deposu ve sahte `systemctl` il
 
 `.env` içinde `SUPERAPP_URL` ve `SUPERAPP_HIVE_KEY` doluysa Balta okuduğu **stok, alınacak ve alınan** kayıtlarını süper uygulamanın stok kontrolüne *öneri* olarak yollar (stok, bir yetkili onaylayana kadar değişmez)
 ve her akşam (`SUPERAPP_DAILY_HOUR`, İstanbul saati, varsayılan 21) o günün özetini gönderir (yeni / çözülen acil başlıkları, alınanlar, azalan stok, mesaj sayısı).
+**Kritik ve yüksek acil durumlar** beklemeden gider (süper uygulama bunları yetkililere bildirim olarak yollar; kapanışları da aynı kayıt üzerinden gider), orta olanlar sadece akşam özetinde yer alır.
 Mesaj metni hiçbir zaman gönderilmez. Süper uygulamaya ulaşılamazsa kayıtlar sırada bekler ve sonra tekrar denenir. Yön yalnızca Hive → süper uygulamadır.

@@ -234,6 +234,7 @@ export function addEmergency(groupJid, { title, detail, severity }) {
   return db.prepare(`INSERT INTO emergencies (group_jid, title, detail, severity, created_at) VALUES (?, ?, ?, ?, ?)`)
     .run(groupJid, title, detail, severity, now()).lastInsertRowid;
 }
+export const getEmergency = (id) => db.prepare('SELECT id, group_jid, title, severity, status FROM emergencies WHERE id = ?').get(id);
 export function resolveEmergency(id, note) {
   db.prepare(`UPDATE emergencies SET status = 'cozuldu', resolved_at = ?, resolve_note = ? WHERE id = ? AND status = 'acik'`)
     .run(now(), note || null, id);

@@ -101,3 +101,21 @@ test('the daily summary is built from today\'s records without message text, and
   assert.equal(sent[0][1].date, '2026-12-14');
   assert.equal(sent[0][1].external_id, undefined);
 });
+
+test('critical and high emergencies are pushed at once (and their closing), medium ones and message text never', async () => {
+  store.db.exec('DELETE FROM emergencies');
+  store.db.prepare("INSERT OR REPLACE INTO groups (jid, name, selected, allowed) VALUES ('g1', 'Atölye', 1, 1)").run();
+  const hi = Number(store.addEmergency('g1', { title: 'Yangın çıktı', detail: 'Ayşe: SECRET detail', severity: 'kritik' }));
+  const mid = Number(store.addEmergency('g1', { title: 'Musluk damlıyor', detail: 'x', severity: 'orta' }));
+  assert.equal(sa.enqueueEmergency('g1', { id: hi, title: 'Yangın çıktı', severity: 'kritik', status: 'acik' }), true);
+  assert.equal(sa.enqueueEmergency('g1', { id: mid, title: 'Musluk damlıyor', severity: 'orta', status: 'acik' }), false);
+  sa.resolveEmergency(hi, 'söndü'); // closing (from the analysis, the panel or an admin command) is pushed too
+  sa.resolveEmergency(mid, 'tamir edildi'); // a medium one is closed locally and nothing is pushed
+  const sent = [];
+  await sa.flush(async (u, o) => { sent.push([u, JSON.parse(o.body)]); return res(201); });
+  assert.equal(sent.length, 2);
+  assert.ok(sent.every(([u]) => u === 'https://app.example/api/v1/inventory/hive/emergencies'));
+  assert.deepEqual(sent.map(([, b]) => [b.status, b.title, b.severity, b.group_label]), [['acik', 'Yangın çıktı', 'kritik', 'Atölye'], ['cozuldu', 'Yangın çıktı', 'kritik', 'Atölye']]);
+  assert.equal(sent[0][1].external_id, sent[1][1].external_id); // the closing updates the same record
+  assert.ok(!JSON.stringify(sent).includes('SECRET'));
+});
