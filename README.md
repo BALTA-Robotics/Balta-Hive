@@ -273,3 +273,7 @@ Komut satırı: `npm run report -- --check` (yazıcı kuru deneme, kağıt basma
 ## Süper uygulamadan stok çekme
 
 Hive, süper uygulamanın envanterini (`GET /inventory/hive/items`, aynı API anahtarı, salt okunur) her 10 dakikada (`SUPERAPP_ITEMS_MINUTES`) çekip yerelde saklar. "Balta'ya sor" stok sorularında **önce bu envanteri** kullanır ("ENVANTER (süper uygulama)", ne kadar önce alındığıyla), WhatsApp'tan çıkan stok ek bilgidir. Basılı rapora "az / biten" kalemler eklenir, `/api/state` içinde `superappStock` olarak da gelir. Süper uygulamaya ulaşılamazsa son kopya kalır.
+
+## Tek kaynak: süper uygulama (stok ve alınacaklar)
+
+Hive sadece WhatsApp'ı işleyen bir sunucudur: **stok, alınacaklar ve alınanlar için kendi kaydını tutmaz ve hiçbir şeyi onaylamaz.** Her 10 dakikada süper uygulamadan salt okunur çeker (`/inventory/hive/items`, `/inventory/hive/purchase-list`), panel / "Balta'ya sor" / rapor oradan okur. WhatsApp'tan çıkan stok, "alınacak" ve "alındı" bilgileri sadece öneri olarak süper uygulamaya gider ve orada onaylanır. Panelde stok/liste düzenleme düğmeleri yoktur (ilgili API'ler 410 döner), WhatsApp yönetici komutlarıyla stok/liste düzeltme de "süper uygulamadan yapılır" der. Aynı şey için art arda öneri gitmez (süper uygulamada açık satır varsa ya da 12 saat içinde kuyruğa girdiyse). Eski yerel `stock` ve `purchases` tabloları dosyada durur ama kullanılmaz. Gerekli: süper uygulamada `GET /inventory/hive/purchase-list` (Krotom/superapp#30); o yayınlanana kadar liste boş görünür, stok çalışır.

@@ -908,20 +908,19 @@ export function apply(groupJid, u) {
   for (const e of u.emergencies_new) { const id = store.addEmergency(groupJid, e); superapp.enqueueEmergency(groupJid, { id: Number(id), title: e.title, severity: e.severity, status: 'acik' }); if (e.severity === 'kritik') beep('emergency-critical'); else if (e.severity === 'yuksek') beep('emergency-high'); done.push(['acil', `🚨 ${e.title} — ${e.detail}`]); }
   for (const e of u.emergencies_resolved) { superapp.resolveEmergency(e.id, e.note); done.push(['cozuldu', `✅ Acil #${e.id} çözüldü: ${e.note}`]); }
   for (const s of u.status_updates) { store.upsertStatus(groupJid, s); done.push(['durum', `${s.subject}: ${s.state}`]); }
-  for (const s of u.stock_updates) { store.applyStock(s); done.push(['stok', `${s.item} (${s.change}${s.quantity != null ? ' ' + s.quantity : ''})`]); }
+  for (const s of u.stock_updates) done.push(['stok', `${s.item} (${s.change}${s.quantity != null ? ' ' + s.quantity : ''}) → süper uygulamaya öneri`]);
   // Minimumun altına düşen ürünler kendiliğinden alınacaklara girer
-  for (const s of u.stock_updates) if (!u.to_buy.some((p) => sameItem(p.item, s.item)) && store.lowStockToBuy(groupJid, s.item)) done.push(['alinacak', `🛒 ${s.item} (stok azaldı, otomatik)`]);
-  for (const p of u.to_buy) { store.addToBuy(groupJid, p); done.push(['alinacak', `🛒 ${p.item}${p.quantity ? ' x' + p.quantity : ''}`]); }
+  for (const p of u.to_buy) done.push(['alinacak', `🛒 ${p.item}${p.quantity ? ' x' + p.quantity : ''} → süper uygulamaya öneri`]);
   for (const td of u.todos_new || []) { if (store.addTodo(groupJid, td)) done.push(['gorev', `📝 Yapılacak: ${td.text}${td.due ? ' — son tarih: ' + dueLabel(td.due) : ''}`]); }
   for (const td of u.todos_due || []) { store.setTodoDue(td.id, td.due); done.push(['gorev', `⏰ ${td.text}: son tarih ${td.due ? dueLabel(td.due) : 'kaldırıldı'}`]); }
   for (const td of u.todos_done || []) { store.setTodoDone(td.id, true, td.note); done.push(['gorev_yapildi', `☑ Yapıldı: ${td.text}`]); }
-  for (const p of u.bought) { store.markBought(groupJid, p); done.push(['alindi', `✔ Alındı: ${p.item}`]); }
+  for (const p of u.bought) done.push(['alindi', `✔ Alındı: ${p.item} → süper uygulamaya öneri`]);
   for (const op of u.admin_ops || []) {
     const msg = {
       acil_kapat: () => { superapp.resolveEmergency(op.id, op.note); return `acil kapatıldı: ${op.label}`; },
-      stok_ayarla: () => { store.applyStock({ item: op.item, change: 'set', quantity: op.quantity, unit: op.unit }); return `stok düzeltildi: ${op.label}`; },
-      stok_sil: () => { store.deleteStock(op.id); return `stoktan silindi: ${op.label}`; },
-      liste_sil: () => { store.deletePurchase(op.id); return `alınacaklardan silindi: ${op.label}`; },
+      stok_ayarla: () => `yapılmadı: stok düzeltmesi süper uygulamadan yapılır (${op.label})`,
+      stok_sil: () => `yapılmadı: stok silme süper uygulamadan yapılır (${op.label})`,
+      liste_sil: () => `yapılmadı: alınacaklar listesi süper uygulamadan yönetilir (${op.label})`,
       gorev_sil: () => { store.deleteTodo(op.id); return `yapılacaklardan silindi: ${op.label}`; },
       durum_sil: () => { store.deleteStatus(op.id); return `durum silindi: ${op.label}`; },
     }[op.kind]();
@@ -939,7 +938,7 @@ const Cevap = z.object({ cevap: z.string() });
 const SOR_SYSTEM = `Sen "Balta Hive"sın: Balta Robotics (FRC robotik takımı) atölyesinin kayıt asistanı. Sana sistemdeki güncel kayıtlar ve bir soru verilir.
 Soruyu SADECE bu kayıtlara bakarak, kısa ve doğal Türkçe ile yanıtla (en fazla 4 cümle ya da kısa bir liste). Kayıtlarda olmayan bir şeyi uydurma; bilgi yoksa "Kayıtlarda bu bilgi yok." de.
 Tarihleri kendin hesaplama: her işin yanında "GECİKTİ", "BUGÜN", "YARIN", "N gün sonra" gibi hazır etiketler var, onları kullan. Bölüm adlarını ve süslü parantezleri cevaba yazma.
-Yorum, tahmin ya da tavsiye ekleme; sadece kayıtlarda yazanı söyle. Kayıtta miktar yoksa miktar söyleme. Soru alınacakları soruyorsa sadece ALINACAKLAR listesine bak. Stok sorulursa önce ENVANTER (süper uygulama) bölümüne bak: asıl stok orasıdır; WhatsApp stok bölümü ek bilgidir.`;
+Yorum, tahmin ya da tavsiye ekleme; sadece kayıtlarda yazanı söyle. Kayıtta miktar yoksa miktar söyleme. Soru alınacakları soruyorsa sadece ALINACAKLAR listesine bak. Stok bilgisinin tek kaynağı süper uygulamadır (STOK bölümü). Bölüm kısaltılmışsa listelenmeyen kalemler hakkında bilgi verme.`;
 const SOR_SHOTS = [
   { role: 'user', content: 'BUGÜN: Çarşamba 4 Mart 2026, saat 15:00\n\nYAPILACAKLAR:\n- Şasiyi kaynakla — Ali (son tarih 3 Mart Salı; GECİKTİ: süresi 1 gün önce doldu)\n- Sunum provası (son tarih 4 Mart Çarşamba 17:00; BUGÜN)\n\nSTOK:\n- Somun: elde 50 adet var\n\nSORU: bugün ne var' },
   { role: 'assistant', content: JSON.stringify({ cevap: 'Bugün saat 17:00\'de sunum provası var. Ayrıca Ali\'nin şasi kaynağı 1 gün gecikti.' }) },
@@ -959,9 +958,18 @@ export function uydurmaVar(cevap, kayit) {
   const a = lcTr(cevap), k = lcTr(kayit);
   return ORNEK_KELIMELER.some((w) => new RegExp(`(^|[^\\p{L}])${w}`, 'u').test(a) && !new RegExp(`(^|[^\\p{L}])${w}`, 'u').test(k));
 }
+// 250+ kalemlik envanterin hepsini komuta koymak bu işlemcide dakikalar sürer: soruyla eşleşen kalemler + azalan/biten kalemler gider.
+const stokSatiri = (x) => `- ${x.item}: ${x.quantity === 0 ? 'HİÇ KALMADI' : x.quantity == null ? 'miktar bilinmiyor' : 'elde ' + x.quantity + ' ' + (x.unit || '') + ' var'}${x.min_qty != null && x.quantity > 0 && x.quantity <= x.min_qty ? ' (azaldı)' : ''}`;
+export function stokIcinSec(stock, question) {
+  const words = lcTr(question).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4 && !/^(stok|stokta|kalan|kaç|tane|adet|neler|durum|durumu|nedir|nerede|elde|bizde|listele|göster)/u.test(w)).map((w) => w.slice(0, Math.max(4, w.length - 2)));
+  const hit = words.length ? stock.filter((x) => words.some((w) => lcTr(x.item).includes(w))) : [];
+  const low = stock.filter((x) => x.quantity === 0 || (x.min_qty != null && x.quantity <= x.min_qty));
+  const pick = hit.length ? hit.slice(0, 30) : low.slice(0, 40);
+  return { lines: pick.map(stokSatiri), kisaltildi: pick.length < stock.length };
+}
 export async function askBalta(question) {
   if (PROVIDER !== 'ollama') throw new Error('Balta\'ya sor sadece yerel modelle çalışır');
-  const sa = store.listSuperappItems(), saAge = store.superappItemsAt();
+  const saAge = store.superappItemsAt();
   const st = { stock: store.listStock(), todos: store.listTodos(), buy: store.listPurchases(), statuses: store.listStatuses(), open: store.openEmergencies() };
   const now = new Date(), t = nowParts(now);
   const GUN = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
@@ -969,6 +977,7 @@ export async function askBalta(question) {
   const bugun = `${GUN[new Date(Date.UTC(t.y, t.m - 1, t.d)).getUTCDay()]} ${t.d} ${AY[t.m - 1]} ${t.y}, saat ${String(t.hh).padStart(2, '0')}:${String(t.mm).padStart(2, '0')}`;
   const todoLine = (x) => `- ${x.text}${x.person ? ' — ' + x.person : ''}${x.due ? ` (son tarih ${dueLabel(x.due)}; ${relLabel(gunFark(x.due, now))})` : ''}`;
   const open = st.todos.filter((x) => x.status !== 'yapildi'), doneT = st.todos.filter((x) => x.status === 'yapildi').slice(0, 15);
+  const stokSatirlari = stokIcinSec(st.stock, question);
   const ctx = [
     `BUGÜN: ${bugun}`,
     `AÇIK ACİL DURUMLAR:\n${st.open.map((e) => `- ${e.title} (${e.severity})`).join('\n') || '(yok)'}`,
@@ -976,12 +985,11 @@ export async function askBalta(question) {
     `YAKINDA YAPILMIŞ İŞLER:\n${doneT.map((x) => '- ' + x.text).join('\n') || '(yok)'}`,
     `ALINACAKLAR:\n${st.buy.filter((p) => p.status === 'alinacak').slice(0, 40).map((p) => `- ${p.item}${p.quantity ? ' ' + p.quantity : ''}${p.person ? ' — ' + p.person : ''}`).join('\n') || '(yok)'}`,
     `ALINANLAR:\n${st.buy.filter((p) => p.status === 'alindi').slice(0, 30).map((p) => `- ${p.item}${p.quantity ? ' ' + p.quantity : ''}${p.person ? ' — ' + p.person : ''}`).join('\n') || '(yok)'}`,
-    `ENVANTER (süper uygulama${saAge ? `, ${Math.max(1, Math.round((Date.now() - saAge) / 60000))} dk önce alındı` : ''}):\n${sa.map((i) => `- ${i.name}: ${i.quantity === 0 ? 'HİÇ KALMADI' : 'elde ' + i.quantity + ' adet var'}${i.threshold > 0 && i.quantity > 0 && i.quantity <= i.threshold ? ' (azaldı)' : ''}`).join('\n') || '(yok)'}`,
-    `STOK (WhatsApp mesajlarından):\n${st.stock.map((s) => `- ${s.item}: ${s.quantity === 0 ? 'HİÇ KALMADI' : s.quantity == null ? 'miktar bilinmiyor' : 'elde ' + s.quantity + ' ' + (s.unit || '') + ' var'}${s.min_qty != null && s.quantity > 0 && s.quantity <= s.min_qty ? ' (azaldı)' : ''}`).join('\n') || '(yok)'}`,
+    `STOK (süper uygulama${saAge ? `, ${Math.max(1, Math.round((Date.now() - saAge) / 60000))} dk önce alındı` : ''}; toplam ${st.stock.length} kalem${stokSatirlari.kisaltildi ? ', yalnızca soruyla ilgili olanlar ve azalan/biten kalemler gösteriliyor' : ''}):\n${stokSatirlari.lines.join('\n') || '(yok)'}`,
     `DURUMLAR:\n${st.statuses.slice(0, 40).map((s) => `- ${s.subject}: ${s.state}`).join('\n') || '(yok)'}`,
     `SORU: ${String(question).slice(0, 400)}`,
   ].join('\n\n');
-  if (/stok|elde\b|kaç (tane|adet)/iu.test(lcTr(question)) && !/alınacak|yapılacak|acil/u.test(lcTr(question)) && !st.stock.length && !sa.length) return 'Kayıtlarda stok bilgisi yok. Henüz bir sayım ya da "geldi / bitti" mesajı işlenmedi.' + (st.buy.some((p) => p.status === 'alinacak') ? ' Alınacaklar listesinde ' + st.buy.filter((p) => p.status === 'alinacak').slice(0, 8).map((p) => p.item).join(', ') + ' var.' : '');
+  if (/stok|elde\b|kaç (tane|adet)/iu.test(lcTr(question)) && !/alınacak|yapılacak|acil/u.test(lcTr(question)) && !st.stock.length) return 'Kayıtlarda stok bilgisi yok. Henüz bir sayım ya da "geldi / bitti" mesajı işlenmedi.' + (st.buy.some((p) => p.status === 'alinacak') ? ' Alınacaklar listesinde ' + st.buy.filter((p) => p.status === 'alinacak').slice(0, 8).map((p) => p.item).join(', ') + ' var.' : '');
   const raw = await ollamaChat(SOR_SYSTEM, ctx, z.toJSONSchema(Cevap), SOR_SHOTS, Number(process.env.OLLAMA_CTX || 8192));
   const r = Cevap.safeParse(raw);
   if (!r.success) throw new Error('Model geçerli bir cevap vermedi');

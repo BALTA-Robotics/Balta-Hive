@@ -288,10 +288,7 @@ async function sor() {
     const j = await r.json(); box.className = ''; box.textContent = j.cevap || ('⚠ ' + (j.error || 'Cevap alınamadı'));
   } catch (e) { box.className = ''; box.textContent = '⚠ ' + e.message; }
 }
-const setMin = (id, item, cur) => {
-  const v = prompt(`${item}: en az kaç tane olsun? Altına düşünce alınacaklara kendiliğinden eklenir. Sınırı kaldırmak için boş bırakın:`, cur ?? '');
-  if (v !== null) api(`/api/stock/${id}/min`, 'POST', { min: v.trim() });
-};
+const syncNote = (at) => `<div class="sub" style="padding:2px 8px">Stok ve alınacaklar listesi süper uygulamadan alınır ve orada onaylanır; Hive'da değiştirilmez. ${at ? 'Son alınış: ' + ago(at) : 'Henüz alınmadı.'}</div>`;
 function renderOzet(o) {
   if (!o) return;
   const late = o.is_geciken.length, low = o.az_stok.length;
@@ -430,21 +427,17 @@ function render(s) {
         <button class="x" title="Sil" onclick="confirm('Silinsin mi?') && api('/api/statuses/${x.id}','DELETE')">×</button></div>`).join('')
     : empty('Henüz durum kaydı yok'));
 
-  $('#stok').innerHTML = head('📦 Stok', s.stock.length) + (s.stock.length
+  $('#stok').innerHTML = head('📦 Stok (süper uygulama, salt okunur)', s.stock.length) + syncNote(s.superappStock?.at) + (s.stock.length
     ? s.stock.map((x) => `<div class="row"><div class="main">${esc(x.item)}<div class="sub">${esc(x.note)} ${ago(x.updated_at)}</div></div>
-        <span class="qty ${x.quantity === 0 ? 'zero' : (x.min_qty != null && x.quantity != null && x.quantity <= x.min_qty ? 'az' : '')}" title="${x.min_qty != null ? 'en az ' + x.min_qty : ''}">${x.quantity === 0 ? 'BİTTİ' : (x.quantity ?? '?') + ' ' + esc(x.unit || '')}${x.min_qty != null ? ' <small>/ en az ' + x.min_qty + '</small>' : ''}</span>
-        <button class="btn minbtn adm-only" title="Minimum stok" onclick="setMin(${x.id}, ${esc(JSON.stringify(x.item))}, ${x.min_qty ?? 'null'})">⚖</button>
-        <button class="x" title="Sil" onclick="confirm('Silinsin mi?') && api('/api/stock/${x.id}','DELETE')">×</button></div>`).join('')
-    : empty('Henüz stok kaydı yok'));
+        <span class="qty ${x.quantity === 0 ? 'zero' : (x.min_qty != null && x.quantity != null && x.quantity <= x.min_qty ? 'az' : '')}" title="${x.min_qty != null ? 'en az ' + x.min_qty : ''}">${x.quantity === 0 ? 'BİTTİ' : (x.quantity ?? '?') + ' ' + esc(x.unit || '')}${x.min_qty != null ? ' <small>/ en az ' + x.min_qty + '</small>' : ''}</span></div>`).join('')
+    : empty('Süper uygulamadan stok henüz alınmadı'));
 
   const toBuy = s.purchases.filter((p) => p.status === 'alinacak');
   const bought = s.purchases.filter((p) => p.status === 'alindi');
   const pRow = (p, done) => `<div class="row ${done ? 'done' : ''}"><div class="main">${esc(p.item)} ${p.quantity ? '<span class="tag">' + esc(p.quantity) + '</span>' : ''}
-      <div class="sub">${esc(p.person || '')} ${esc(p.note || '')} · ${ago(done ? p.done_at : p.created_at)}</div></div>
-      <button class="btn" onclick="api('/api/purchases/${p.id}/status','POST',{status:'${done ? 'alinacak' : 'alindi'}'})">${done ? 'Geri al' : 'Alındı'}</button>
-      <button class="x" title="Sil" onclick="confirm('Silinsin mi?') && api('/api/purchases/${p.id}','DELETE')">×</button></div>`;
-  $('#alinacak').innerHTML = head('🛒 Alınacaklar', toBuy.length) + (toBuy.map((p) => pRow(p, false)).join('') || empty('Liste boş'));
-  $('#alinan').innerHTML = head('✔ Alınanlar', bought.length) + (bought.map((p) => pRow(p, true)).join('') || empty('Henüz yok'));
+      <div class="sub">${esc(p.person || '')} ${esc(p.note || '')} · ${ago(done ? p.done_at : p.created_at)}</div></div></div>`;
+  $('#alinacak').innerHTML = head('🛒 Alınacaklar (süper uygulama, salt okunur)', toBuy.length) + syncNote(s.superappStock?.at) + (toBuy.map((p) => pRow(p, false)).join('') || empty('Liste boş'));
+  $('#alinan').innerHTML = head('✔ Alınanlar (süper uygulama)', bought.length) + (bought.map((p) => pRow(p, true)).join('') || empty('Henüz yok'));
 
   const todoOpen = s.todos.filter((x) => x.status === 'acik');
   const lateN = todoOpen.filter((x) => dueInfo(x.due)?.late).length;

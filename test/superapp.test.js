@@ -76,11 +76,12 @@ test('nothing is queued or sent when the superapp is not configured', async () =
 });
 
 test('the daily summary is built from today\'s records without message text, and is queued once a day after the set hour', async () => {
-  store.db.exec('DELETE FROM emergencies; DELETE FROM purchases; DELETE FROM stock');
+  store.db.exec('DELETE FROM emergencies; DELETE FROM superapp_items; DELETE FROM superapp_purchases');
   store.db.prepare("INSERT OR REPLACE INTO groups (jid, name, selected, allowed) VALUES ('g1', 'Atölye', 1, 1)").run();
   store.addEmergency('g1', { title: 'Su kaçağı', detail: 'Ayşe: SECRET detail text', severity: 'kritik' });
-  store.markBought('g1', { item: 'vida', quantity: '20 adet', person: 'Can', note: null });
-  store.applyStock({ item: 'eldiven', change: 'set', quantity: 0, unit: 'çift' });
+  // stock and the buy lists now come from the superapp copy (Hive keeps none of its own)
+  store.replaceSuperappPurchases([{ id: 1, item: 'vida', amount: '20 adet', status: 'CLOSED', requested_by: 'Can', group_label: '', created_at: new Date().toISOString(), closed_at: new Date().toISOString() }]);
+  store.replaceSuperappItems([{ id: 1, sku: 'E-1', name: 'eldiven', quantity: 0, threshold: 5 }]);
   const s = sa.buildDailySummary('2026-12-14');
   assert.equal(s.date, '2026-12-14');
   assert.deepEqual(s.new_emergencies, [{ title: 'Su kaçağı', severity: 'kritik' }]);
@@ -136,4 +137,32 @@ test('pullItems stores the superapp inventory, and a failed pull keeps the old c
   assert.equal(rBoom.ok, false);
   assert.equal(store.listSuperappItems().length, 2, 'the old copy stays when a pull fails');
   assert.equal((await sa.pullItems(async () => ({ ok: true, json: async () => ({ data: 'bozuk' }) }))).ok, false);
+});
+
+
+test('Hive keeps no stock or buy list of its own: the writers do nothing and the readers show the superapp copy', () => {
+  store.replaceSuperappItems([{ id: 7, sku: 'S', name: 'M6 Vida', quantity: 40, threshold: 10 }]);
+  store.replaceSuperappPurchases([{ id: 3, item: 'Tornavida', amount: '10 adet', status: 'OPEN', requested_by: 'Ayşe', group_label: 'Mekanik', created_at: new Date().toISOString(), closed_at: null }]);
+  store.applyStock({ item: 'M6 Vida', change: 'set', quantity: 1 });
+  store.addToBuy('g1', { item: 'Kablo' }); store.markBought('g1', { item: 'Tornavida' });
+  assert.deepEqual(store.listStock().map((x) => [x.item, x.quantity, x.min_qty]), [['M6 Vida', 40, 10]]);
+  assert.deepEqual(store.listPurchases().map((x) => [x.item, x.status, x.quantity, x.person]), [['Tornavida', 'alinacak', '10 adet', 'Ayşe']]);
+});
+
+test('a to-buy suggestion is not repeated while the superapp list has it open or it was just queued; stock arrivals are never merged', () => {
+  store.db.exec('DELETE FROM superapp_outbox');
+  store.replaceSuperappPurchases([{ id: 3, item: 'Tornavida', amount: '10 adet', status: 'OPEN', requested_by: '', group_label: '', created_at: new Date().toISOString(), closed_at: null }]);
+  assert.equal(sa.enqueueFromUpdate('g1', { to_buy: [{ item: 'tornavida ' }] }), 0, 'already open on the superapp');
+  assert.equal(sa.enqueueFromUpdate('g1', { to_buy: [{ item: 'Kablo' }] }), 1);
+  assert.equal(sa.enqueueFromUpdate('g1', { to_buy: [{ item: 'kablo' }] }), 0, 'queued a moment ago');
+  assert.equal(sa.enqueueFromUpdate('g1', { stock_updates: [{ item: 'Su', change: 'add', quantity: 5 }] }), 1);
+  assert.equal(sa.enqueueFromUpdate('g1', { stock_updates: [{ item: 'Su', change: 'add', quantity: 5 }] }), 1, 'two deliveries are two events');
+});
+
+test('pullPurchases stores the superapp purchase list and keeps the old copy on failure', async () => {
+  const good = async () => ({ ok: true, json: async () => ({ data: [{ id: 1, item: 'M6 Vida', amount: '20', status: 'OPEN', requested_by: 'A', group_label: 'G', created_at: '2026-12-15T10:00:00Z', closed_at: null }, { id: 2, item: 'Eldiven', amount: '', status: 'CLOSED', requested_by: '', group_label: '', created_at: '2026-12-14T10:00:00Z', closed_at: '2026-12-15T09:00:00Z' }] }) });
+  assert.deepEqual(await sa.pullPurchases(good), { ok: true, count: 2 });
+  assert.deepEqual(store.listPurchases().map((x) => [x.item, x.status]), [['M6 Vida', 'alinacak'], ['Eldiven', 'alindi']]);
+  assert.equal((await sa.pullPurchases(async () => ({ ok: false, status: 404 }))).ok, false);
+  assert.equal(store.listPurchases().length, 2);
 });

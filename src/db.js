@@ -43,6 +43,18 @@ CREATE TABLE IF NOT EXISTS superapp_items (
   threshold INTEGER NOT NULL DEFAULT 0
 );
 
+-- Süper uygulamanın alınacaklar listesi (salt okunur kopya). Alınacak / alınan bilgisinin tek kaynağı süper uygulamadır; Hive burada hiçbir şeyi onaylamaz ya da değiştirmez.
+CREATE TABLE IF NOT EXISTS superapp_purchases (
+  id INTEGER PRIMARY KEY,
+  item TEXT NOT NULL,
+  amount TEXT,
+  status TEXT NOT NULL,            -- OPEN | CLOSED
+  requested_by TEXT,
+  group_label TEXT,
+  created_at INTEGER NOT NULL,
+  closed_at INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY,
   group_jid TEXT NOT NULL,
@@ -260,29 +272,13 @@ export function upsertStatus(groupJid, { subject, state, detail }) {
 }
 export const deleteStatus = (id) => db.prepare('DELETE FROM statuses WHERE id = ?').run(id);
 
-export const listStock = () => db.prepare('SELECT * FROM stock ORDER BY item').all();
-export function applyStock({ item, change, quantity, unit, note }) {
-  const cur = db.prepare('SELECT * FROM stock WHERE item = ?').get(item);
-  let q = cur?.quantity ?? null;
-  if (change === 'out') q = 0;
-  else if (change === 'set') q = quantity;
-  else if (change === 'add') q = quantity == null ? q : (q ?? 0) + quantity;
-  else if (change === 'remove') q = Math.max(0, (q ?? 0) - (quantity ?? 0));
-  db.prepare(`INSERT INTO stock (item, quantity, unit, note, updated_at) VALUES (?, ?, ?, ?, ?)
-              ON CONFLICT(item) DO UPDATE SET quantity = excluded.quantity,
-              unit = COALESCE(excluded.unit, stock.unit), note = COALESCE(excluded.note, stock.note),
-              updated_at = excluded.updated_at`).run(item, q, unit || null, note || null, now());
-}
-export const getStock = (item) => db.prepare('SELECT * FROM stock WHERE item = ? COLLATE NOCASE').get(item);
-export const setStockMin = (id, min) => db.prepare('UPDATE stock SET min_qty = ? WHERE id = ?').run(min ?? null, id);
-// Minimumun altına düşen ürünü alınacaklara ekler (zaten listedeyse eklemez). Eklendiyse true döner.
-export function lowStockToBuy(groupJid, item) {
-  const s = getStock(item);
-  if (!s || s.min_qty == null || s.quantity == null || s.quantity > s.min_qty) return false;
-  if (db.prepare("SELECT 1 FROM purchases WHERE status = 'alinacak' AND item = ? COLLATE NOCASE").get(s.item)) return false;
-  addToBuy(groupJid, { item: s.item, note: `otomatik: stokta ${s.quantity} ${s.unit || ''} kaldı (en az ${s.min_qty})`.replace(/\s+/g, ' ') });
-  return true;
-}
+// STOK: tek kaynak süper uygulama. Aşağıdaki okuma fonksiyonları onun envanterinin yerel kopyasını (superapp_items) eski biçimde döndürür, böylece yapay zekâ komutları
+// WhatsApp'taki ifadeyi süper uygulamadaki GERÇEK ürün adlarıyla eşleştirir. Yazan fonksiyonlar bilerek etkisizdir: Hive stok ya da liste değiştirmez, sadece öneri gönderir.
+export const listStock = () => listSuperappItems().map((i) => ({ id: i.id, item: i.name, quantity: i.quantity, unit: 'adet', note: null, min_qty: i.threshold > 0 ? i.threshold : null, updated_at: superappItemsAt(), sku: i.sku, category: i.category }));
+export const applyStock = () => false;
+export const getStock = (item) => listStock().find((x) => x.item.toLocaleLowerCase('tr-TR') === String(item).toLocaleLowerCase('tr-TR'));
+export const setStockMin = () => false;
+export const lowStockToBuy = () => false; // otomatik alınacak ekleme süper uygulamadaki "auto_buy" anahtarıyla orada yapılır
 // Günün özeti (İstanbul saatiyle bugün)
 export function daySummary() {
   const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Istanbul' }));
@@ -295,35 +291,32 @@ export function daySummary() {
     is_yapilan: q("SELECT id, text FROM todos WHERE status = 'yapildi' AND done_at >= ?", start),
     is_bugun: q("SELECT id, text, due FROM todos WHERE status = 'acik' AND substr(due, 1, 10) = ?", today),
     is_geciken: q("SELECT id, text, due FROM todos WHERE status = 'acik' AND due IS NOT NULL AND substr(due, 1, 10) < ?", today),
-    alinan: q("SELECT id, item, quantity FROM purchases WHERE status = 'alindi' AND done_at >= ?", start),
-    az_stok: q('SELECT id, item, quantity, unit, min_qty FROM stock WHERE quantity = 0 OR (min_qty IS NOT NULL AND quantity IS NOT NULL AND quantity <= min_qty)'),
+    alinan: q("SELECT id, item, amount AS quantity FROM superapp_purchases WHERE status = 'CLOSED' AND closed_at >= ?", start),
+    az_stok: q('SELECT id, name AS item, quantity, \'adet\' AS unit, threshold AS min_qty FROM superapp_items WHERE quantity = 0 OR (threshold > 0 AND quantity <= threshold)'),
     mesaj: db.prepare('SELECT COUNT(*) n FROM messages WHERE ts >= ?').get(start).n,
   };
 }
-export const deleteStock = (id) => db.prepare('DELETE FROM stock WHERE id = ?').run(id);
+export const deleteStock = () => false;
 
-export const listPurchases = () =>
-  db.prepare(`SELECT p.*, g.name AS group_name FROM purchases p LEFT JOIN groups g ON g.jid = p.group_jid
-              ORDER BY CASE status WHEN 'alinacak' THEN 0 ELSE 1 END, COALESCE(done_at, created_at) DESC LIMIT 200`).all();
-export function addToBuy(groupJid, { item, quantity, person, note }) {
-  const exists = db.prepare(`SELECT id FROM purchases WHERE status = 'alinacak' AND item = ? COLLATE NOCASE`).get(item);
-  if (exists) return;
-  db.prepare(`INSERT INTO purchases (group_jid, item, quantity, status, person, note, created_at) VALUES (?, ?, ?, 'alinacak', ?, ?, ?)`)
-    .run(groupJid, item, quantity || null, person || null, note || null, now());
+// ALINACAKLAR / ALINANLAR: tek kaynak süper uygulama (yerel kopya: superapp_purchases). Yazan fonksiyonlar etkisizdir; Hive sadece öneri gönderir, onay süper uygulamada verilir.
+export const listPurchases = () => db.prepare(`SELECT id, item, amount AS quantity, CASE status WHEN 'OPEN' THEN 'alinacak' ELSE 'alindi' END AS status, requested_by AS person, group_label AS group_name,
+    created_at, closed_at AS done_at FROM superapp_purchases ORDER BY CASE status WHEN 'OPEN' THEN 0 ELSE 1 END, COALESCE(closed_at, created_at) DESC LIMIT 200`).all();
+export const addToBuy = () => {};
+export const markBought = () => {};
+export const setPurchaseStatus = () => false;
+export const deletePurchase = () => false;
+export function replaceSuperappPurchases(rows) {
+  db.exec('BEGIN');
+  try {
+    db.exec('DELETE FROM superapp_purchases');
+    const ins = db.prepare('INSERT INTO superapp_purchases (id, item, amount, status, requested_by, group_label, created_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    for (const r of rows) ins.run(r.id, String(r.item), r.amount ?? '', r.status === 'CLOSED' ? 'CLOSED' : 'OPEN', r.requested_by ?? '', r.group_label ?? '', Date.parse(r.created_at) || Date.now(), r.closed_at ? Date.parse(r.closed_at) || null : null);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  setSetting('superapp_purchases_at', String(Date.now()));
 }
-export function markBought(groupJid, { item, quantity, person, note }) {
-  const open = db.prepare(`SELECT id FROM purchases WHERE status = 'alinacak' AND item = ? COLLATE NOCASE`).get(item);
-  if (open) {
-    db.prepare(`UPDATE purchases SET status = 'alindi', done_at = ?, person = COALESCE(?, person),
-                quantity = COALESCE(?, quantity) WHERE id = ?`).run(now(), person || null, quantity || null, open.id);
-  } else {
-    db.prepare(`INSERT INTO purchases (group_jid, item, quantity, status, person, note, created_at, done_at)
-                VALUES (?, ?, ?, 'alindi', ?, ?, ?, ?)`).run(groupJid, item, quantity || null, person || null, note || null, now(), now());
-  }
-}
-export const setPurchaseStatus = (id, status) =>
-  db.prepare('UPDATE purchases SET status = ?, done_at = ? WHERE id = ?').run(status, status === 'alindi' ? now() : null, id);
-export const deletePurchase = (id) => db.prepare('DELETE FROM purchases WHERE id = ?').run(id);
+export const superappPurchasesAt = () => Number(getSetting('superapp_purchases_at') || 0);
+export const outboxRecent = (sinceMs) => db.prepare("SELECT payload, status FROM superapp_outbox WHERE created_at >= ? AND status != 'reddedildi' ORDER BY id DESC LIMIT 300").all(sinceMs);
 
 // ---------- Yapılacaklar ----------
 export const listTodos = () =>

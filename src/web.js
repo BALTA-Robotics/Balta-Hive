@@ -211,18 +211,12 @@ button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:8px;backgr
   app.post('/api/groups/refresh', async (req, res) => { await refreshGroups().catch(() => {}); res.json({ ok: true }); });
   app.post('/api/groups/:jid/select', (req, res) => { store.setSelected(req.params.jid, !!req.body.selected); res.json({ ok: true }); });
   app.post('/api/emergencies/:id/resolve', (req, res) => { superapp.resolveEmergency(id(req), 'Panelden kapatıldı'); res.json({ ok: true }); });
-  app.post('/api/purchases/:id/status', (req, res) => { store.setPurchaseStatus(id(req), req.body.status === 'alindi' ? 'alindi' : 'alinacak'); res.json({ ok: true }); });
+  // Stok ve alınacaklar listesi süper uygulamada yönetilir ve onaylanır: Hive'dan değiştirilemez.
+  const SUPERAPP_ONLY = (req, res) => res.status(410).json({ error: 'Stok ve alınacaklar listesi süper uygulamadan yönetilir; Hive bunları değiştirmez.' });
+  app.post('/api/purchases/:id/status', SUPERAPP_ONLY);
   app.delete('/api/purchases/:id', (req, res) => { store.deletePurchase(id(req)); res.json({ ok: true }); });
   // Minimum stok: altına düşünce ürün alınacaklara kendiliğinden girer
-  app.post('/api/stock/:id/min', (req, res) => {
-    const raw = req.body?.min;
-    const min = raw === '' || raw == null ? null : Number(String(raw).replace(',', '.'));
-    if (min != null && (!Number.isFinite(min) || min < 0)) return res.status(400).json({ error: 'Geçerli bir sayı girin (boş bırakırsanız sınır kalkar).' });
-    store.setStockMin(id(req), min);
-    const s = store.listStock().find((x) => x.id === id(req));
-    if (s && store.lowStockToBuy(null, s.item)) store.addLog(null, 'alinacak', `🛒 ${s.item} (stok azaldı, otomatik)`);
-    res.json({ ok: true });
-  });
+  app.post('/api/stock/:id/min', SUPERAPP_ONLY);
   // Balta'ya sor: kayıtlara bakarak cevap verir, hiçbir şeyi değiştirmez
   let asking = false;
   app.post('/api/sor', async (req, res) => {
@@ -232,7 +226,7 @@ button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:8px;backgr
     asking = true;
     try { res.json({ cevap: await askBalta(soru) }); } catch (e) { res.status(500).json({ error: e.message }); } finally { asking = false; }
   });
-  app.delete('/api/stock/:id', (req, res) => { store.deleteStock(id(req)); res.json({ ok: true }); });
+  app.delete('/api/stock/:id', SUPERAPP_ONLY);
   // Yapılacaklar: elle ekle (bilgisayardan), yapıldı işaretle (bilgisayar veya Pi ekranı), sil
   app.post('/api/todos', (req, res) => {
     const text = String(req.body?.text || '').trim().slice(0, 200);

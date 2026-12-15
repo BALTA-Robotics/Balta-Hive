@@ -31,12 +31,23 @@ const EMERGENCIES = '/inventory/hive/emergencies';
 const STOCK_KIND = { set: 'SET', add: 'ADD', remove: 'REMOVE', out: 'SET' };
 
 // apply() içinden çağrılır: bir analiz sonucundaki stok / alınacak / alındı kayıtlarını gönderim kutusuna koyar. Hata verirse analizi bozmaz.
+// Aynı şey için art arda öneri gitmesin: süper uygulamada zaten açık bir alınacaklar satırı varsa TO_BUY gönderme; aynı tür+ürün son 12 saatte zaten kutudaysa (bekleyen ya da gönderilmiş)
+// yine gönderme. (Hive artık kendi listesini tutmadığı için tekrar kontrolü burada.)
+const norm = (x) => String(x || '').toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export function isDuplicateSuggestion(kind, item) {
+  const n = norm(item);
+  if (!n) return true;
+  if (kind !== 'TO_BUY' && kind !== 'BOUGHT') return false; // iki ayrı teslimat / sayım meşru olabilir: sadece alınacak/alındı tekrarları elenir
+  if (kind === 'TO_BUY' && store.listPurchases().some((p) => p.status === 'alinacak' && norm(p.item) === n)) return true;
+  return store.outboxRecent(Date.now() - 12 * 3600 * 1000).some((r) => { try { const b = JSON.parse(r.payload).body || {}; return b.kind === kind && norm(b.item_text) === n && r.status !== 'reddedildi'; } catch { return false; } });
+}
+
 export function enqueueFromUpdate(groupJid, u) {
   if (!enabled()) return 0;
   const group = store.groupName(groupJid) || '';
   let n = 0;
   const add = (kind, item, quantity, unit, sender) => {
-    if (!item) return;
+    if (!item || isDuplicateSuggestion(kind, item)) return;
     try {
       const id = store.outboxAdd({ path: SUGGESTIONS, body: { kind, item_text: String(item).slice(0, 200), quantity, unit: unit || '', group_label: group.slice(0, 150), sender_name: (sender || '').slice(0, 150), source_note: '' } });
       n++;
@@ -146,6 +157,20 @@ export async function pullItems(fetchImpl = fetch) {
   } catch (e) { return { ok: false, reason: e.message }; }
 }
 
+const PURCHASES = '/inventory/hive/purchase-list';
+export async function pullPurchases(fetchImpl = fetch) {
+  if (!enabled()) return { ok: false, reason: 'kapalı' };
+  try {
+    const res = await fetchImpl(`${url()}${PURCHASES}`, { headers: { 'X-HIVE-API-KEY': key() }, signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
+    const json = await res.json();
+    const rows = Array.isArray(json) ? json : json.data;
+    if (!Array.isArray(rows)) return { ok: false, reason: 'beklenmeyen yanıt' };
+    store.replaceSuperappPurchases(rows);
+    return { ok: true, count: rows.length };
+  } catch (e) { return { ok: false, reason: e.message }; }
+}
+
 export function startSuperapp(everyMs = 30_000) {
   if (!enabled()) { setStatus('superapp', 'off'); console.log('[superapp] SUPERAPP_URL / SUPERAPP_HIVE_KEY yok: süper uygulamaya gönderim kapalı'); return; }
   console.log(`[superapp] öneriler ${url()} adresine gönderilecek`);
@@ -165,7 +190,10 @@ export function startSuperapp(everyMs = 30_000) {
     }
   };
   const pullMs = Number(process.env.SUPERAPP_ITEMS_MINUTES || 10) * 60_000;
-  const pull = async () => { const r = await pullItems(); if (r.ok) console.log(`[superapp] envanter alındı: ${r.count} kalem`); else console.warn('[superapp] envanter alınamadı:', r.reason); };
+  const pull = async () => {
+    const r = await pullItems(); if (r.ok) console.log(`[superapp] envanter alındı: ${r.count} kalem`); else console.warn('[superapp] envanter alınamadı:', r.reason);
+    const p = await pullPurchases(); if (p.ok) console.log(`[superapp] alınacaklar listesi alındı: ${p.count} satır`); else console.warn('[superapp] alınacaklar listesi alınamadı:', p.reason);
+  };
   setInterval(pull, pullMs); setTimeout(pull, 3000);
   const run = () => tick().catch((e) => console.error('[superapp]', e.message));
   setInterval(run, everyMs);

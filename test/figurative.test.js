@@ -17,3 +17,14 @@ test('an answer that repeats prompt-example items absent from the real records i
   assert.equal(uydurmaVar('Stokta 50 adet somun var.', 'STOK:\n- Somun: elde 50 adet var'), false);
   assert.equal(uydurmaVar('Alınacaklarda tornavida var.', 'ALINACAKLAR:\n- Tornavida'), false);
 });
+
+test('ask: a 254-item inventory is cut down to the relevant and the low items', async () => {
+  const { stokIcinSec } = await import('../src/ai.js');
+  const stock = Array.from({ length: 250 }, (_, i) => ({ item: `Parça ${i}`, quantity: 20, min_qty: 5, unit: 'adet' }))
+    .concat([{ item: 'M6 Vida', quantity: 40, min_qty: 10, unit: 'adet' }, { item: 'Eldiven', quantity: 0, min_qty: 5, unit: 'adet' }, { item: 'Lehim teli', quantity: 3, min_qty: 5, unit: 'adet' }]);
+  const byName = stokIcinSec(stock, 'vida kaç tane var');
+  assert.deepEqual(byName.lines.map((l) => l.split(':')[0]), ['- M6 Vida']);
+  const general = stokIcinSec(stock, 'stokta neler var');
+  assert.equal(general.lines.length, 2); assert.ok(general.lines.some((l) => l.includes('HİÇ KALMADI')) && general.lines.some((l) => l.includes('azaldı')));
+  assert.equal(general.kisaltildi, true);
+});
