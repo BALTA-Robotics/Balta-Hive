@@ -33,6 +33,16 @@ CREATE TABLE IF NOT EXISTS superapp_outbox (
   sent_at INTEGER
 );
 
+-- Süper uygulamanın envanteri (salt okunur kopya): "stokta ne var" sorusu ve rapor buradan okur. Hive'ın kendi (WhatsApp'tan çıkan) stok tablosuna dokunulmaz.
+CREATE TABLE IF NOT EXISTS superapp_items (
+  id INTEGER PRIMARY KEY,
+  sku TEXT,
+  name TEXT NOT NULL,
+  category TEXT,
+  quantity INTEGER NOT NULL,
+  threshold INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY,
   group_jid TEXT NOT NULL,
@@ -377,6 +387,18 @@ export const knownSenders = () => db.prepare(`
   GROUP BY sender_jid ORDER BY last_ts DESC LIMIT 100`).all();
 
 // ---------- Süper uygulamaya gönderim kutusu (src/superapp.js kullanır) ----------
+export function replaceSuperappItems(items) {
+  db.exec('BEGIN');
+  try {
+    db.exec('DELETE FROM superapp_items');
+    const ins = db.prepare('INSERT INTO superapp_items (id, sku, name, category, quantity, threshold) VALUES (?, ?, ?, ?, ?, ?)');
+    for (const i of items) ins.run(i.id, i.sku ?? '', String(i.name), i.category_name ?? null, Number(i.quantity) || 0, Number(i.threshold) || 0);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  setSetting('superapp_items_at', String(Date.now()));
+}
+export const listSuperappItems = () => db.prepare('SELECT * FROM superapp_items ORDER BY name COLLATE NOCASE').all();
+export const superappItemsAt = () => Number(getSetting('superapp_items_at') || 0);
 export const outboxAdd = (payload) => db.prepare('INSERT INTO superapp_outbox (payload, created_at) VALUES (?, ?)').run(JSON.stringify(payload), now()).lastInsertRowid;
 export const outboxPending = (limit = 20) => db.prepare("SELECT * FROM superapp_outbox WHERE status = 'bekliyor' ORDER BY id LIMIT ?").all(limit);
 export const outboxDone = (id, status, error) =>

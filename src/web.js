@@ -161,6 +161,7 @@ button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:8px;backgr
       closedEmergencies: store.closedEmergencies(),
       statuses: store.listStatuses(),
       stock: store.listStock(),
+      superappStock: { items: store.listSuperappItems(), at: store.superappItemsAt() },
       purchases: store.listPurchases(),
       todos: store.listTodos(),
       log: store.listLog(),

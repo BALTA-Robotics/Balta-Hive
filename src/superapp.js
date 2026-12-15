@@ -131,6 +131,21 @@ export async function flush(fetchImpl = fetch) {
   return { sent, failed };
 }
 
+// Süper uygulamanın envanterini çeker (salt okunur) ve yerel kopyaya yazar. Ulaşılamazsa eski kopya kalır; "ne kadar eski" bilgisi cevaplara yansır.
+const ITEMS = '/inventory/hive/items';
+export async function pullItems(fetchImpl = fetch) {
+  if (!enabled()) return { ok: false, reason: 'kapalı' };
+  try {
+    const res = await fetchImpl(`${url()}${ITEMS}`, { headers: { 'X-HIVE-API-KEY': key() }, signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
+    const json = await res.json();
+    const items = Array.isArray(json) ? json : json.data;
+    if (!Array.isArray(items)) return { ok: false, reason: 'beklenmeyen yanıt' };
+    store.replaceSuperappItems(items);
+    return { ok: true, count: items.length };
+  } catch (e) { return { ok: false, reason: e.message }; }
+}
+
 export function startSuperapp(everyMs = 30_000) {
   if (!enabled()) { setStatus('superapp', 'off'); console.log('[superapp] SUPERAPP_URL / SUPERAPP_HIVE_KEY yok: süper uygulamaya gönderim kapalı'); return; }
   console.log(`[superapp] öneriler ${url()} adresine gönderilecek`);
@@ -149,6 +164,9 @@ export function startSuperapp(everyMs = 30_000) {
       if (down) { down = false; setStatus('superapp', 'ok'); beep('sync-ok'); }
     }
   };
+  const pullMs = Number(process.env.SUPERAPP_ITEMS_MINUTES || 10) * 60_000;
+  const pull = async () => { const r = await pullItems(); if (r.ok) console.log(`[superapp] envanter alındı: ${r.count} kalem`); else console.warn('[superapp] envanter alınamadı:', r.reason); };
+  setInterval(pull, pullMs); setTimeout(pull, 3000);
   const run = () => tick().catch((e) => console.error('[superapp]', e.message));
   setInterval(run, everyMs);
   setTimeout(run, 5000);

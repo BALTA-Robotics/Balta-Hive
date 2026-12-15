@@ -29,6 +29,8 @@ export function reportData() {
     acil: store.openEmergencies(),
     alinacak: store.listPurchases().filter((p) => p.status === 'alinacak'),
     stok: d.az_stok,
+    envanter: store.listSuperappItems(),
+    envanterAt: store.superappItemsAt(),
     isler: store.openTodos(),
   };
 }
@@ -80,6 +82,14 @@ export function renderReport(data = reportData()) {
     h(`Az kalan / biten stok (${data.stok.length})`, '#d35400');
     if (!data.stok.length) none('Stok durumu iyi.');
     data.stok.forEach((s) => row(`${s.item}`, s.quantity === 0 ? 'bitti' : `${s.quantity ?? '?'} ${s.unit || ''}${s.min_qty != null ? ` (en az ${s.min_qty})` : ''}`, { rightColor: s.quantity === 0 ? '#c0392b' : '#555' }));
+
+    const azEnv = (data.envanter || []).filter((i) => i.quantity === 0 || (i.threshold > 0 && i.quantity <= i.threshold));
+    if (data.envanter?.length) {
+      h(`Envanter (süper uygulama): az / biten (${azEnv.length} / ${data.envanter.length} kalem)`, '#d35400');
+      if (!azEnv.length) none('Eşik altında kalem yok.');
+      azEnv.slice(0, 30).forEach((i) => row(i.name, i.quantity === 0 ? 'bitti' : `${i.quantity} adet (eşik ${i.threshold})`, { rightColor: i.quantity === 0 ? '#c0392b' : '#555' }));
+      doc.font('R').fontSize(8).fillColor('#888').text(fix(`Envanter ${tr(data.envanterAt)} tarihinde alındı.`), 52);
+    }
 
     h(`Açık işler (${data.isler.length})`);
     if (!data.isler.length) none('Açık iş yok.');

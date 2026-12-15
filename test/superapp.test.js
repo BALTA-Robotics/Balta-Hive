@@ -119,3 +119,21 @@ test('critical and high emergencies are pushed at once (and their closing), medi
   assert.equal(sent[0][1].external_id, sent[1][1].external_id); // the closing updates the same record
   assert.ok(!JSON.stringify(sent).includes('SECRET'));
 });
+
+test('pullItems stores the superapp inventory, and a failed pull keeps the old copy', async () => {
+  process.env.SUPERAPP_URL = 'https://app.example/api/v1'; process.env.SUPERAPP_HIVE_KEY = 'k';
+  const sa = await import('../src/superapp.js');
+  const store = await import('../src/db.js');
+  let seen;
+  const ok = async (u, o) => { seen = { u, key: o.headers['X-HIVE-API-KEY'] }; return { ok: true, json: async () => ({ success: true, data: [{ id: 1, sku: 'S-1', name: 'M6 Vida', category_name: 'Bağlantı', quantity: 40, threshold: 10 }, { id: 2, sku: 'S-2', name: 'Eldiven', category_name: null, quantity: 0, threshold: 5 }] }) }; };
+  assert.deepEqual(await sa.pullItems(ok), { ok: true, count: 2 });
+  assert.equal(seen.u, 'https://app.example/api/v1/inventory/hive/items'); assert.equal(seen.key, 'k');
+  assert.deepEqual(store.listSuperappItems().map((i) => [i.name, i.quantity, i.threshold]), [['Eldiven', 0, 5], ['M6 Vida', 40, 10]]);
+  assert.ok(store.superappItemsAt() > 0);
+  const r500 = await sa.pullItems(async () => ({ ok: false, status: 503 }));
+  assert.equal(r500.ok, false);
+  const rBoom = await sa.pullItems(async () => { throw new Error('ağ yok'); });
+  assert.equal(rBoom.ok, false);
+  assert.equal(store.listSuperappItems().length, 2, 'the old copy stays when a pull fails');
+  assert.equal((await sa.pullItems(async () => ({ ok: true, json: async () => ({ data: 'bozuk' }) }))).ok, false);
+});

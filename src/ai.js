@@ -939,7 +939,7 @@ const Cevap = z.object({ cevap: z.string() });
 const SOR_SYSTEM = `Sen "Balta Hive"sın: Balta Robotics (FRC robotik takımı) atölyesinin kayıt asistanı. Sana sistemdeki güncel kayıtlar ve bir soru verilir.
 Soruyu SADECE bu kayıtlara bakarak, kısa ve doğal Türkçe ile yanıtla (en fazla 4 cümle ya da kısa bir liste). Kayıtlarda olmayan bir şeyi uydurma; bilgi yoksa "Kayıtlarda bu bilgi yok." de.
 Tarihleri kendin hesaplama: her işin yanında "GECİKTİ", "BUGÜN", "YARIN", "N gün sonra" gibi hazır etiketler var, onları kullan. Bölüm adlarını ve süslü parantezleri cevaba yazma.
-Yorum, tahmin ya da tavsiye ekleme; sadece kayıtlarda yazanı söyle. Kayıtta miktar yoksa miktar söyleme. Soru alınacakları soruyorsa sadece ALINACAKLAR listesine bak.`;
+Yorum, tahmin ya da tavsiye ekleme; sadece kayıtlarda yazanı söyle. Kayıtta miktar yoksa miktar söyleme. Soru alınacakları soruyorsa sadece ALINACAKLAR listesine bak. Stok sorulursa önce ENVANTER (süper uygulama) bölümüne bak: asıl stok orasıdır; WhatsApp stok bölümü ek bilgidir.`;
 const SOR_SHOTS = [
   { role: 'user', content: 'BUGÜN: Çarşamba 4 Mart 2026, saat 15:00\n\nYAPILACAKLAR:\n- Şasiyi kaynakla — Ali (son tarih 3 Mart Salı; GECİKTİ: süresi 1 gün önce doldu)\n- Sunum provası (son tarih 4 Mart Çarşamba 17:00; BUGÜN)\n\nSTOK:\n- Somun: elde 50 adet var\n\nSORU: bugün ne var' },
   { role: 'assistant', content: JSON.stringify({ cevap: 'Bugün saat 17:00\'de sunum provası var. Ayrıca Ali\'nin şasi kaynağı 1 gün gecikti.' }) },
@@ -961,6 +961,7 @@ export function uydurmaVar(cevap, kayit) {
 }
 export async function askBalta(question) {
   if (PROVIDER !== 'ollama') throw new Error('Balta\'ya sor sadece yerel modelle çalışır');
+  const sa = store.listSuperappItems(), saAge = store.superappItemsAt();
   const st = { stock: store.listStock(), todos: store.listTodos(), buy: store.listPurchases(), statuses: store.listStatuses(), open: store.openEmergencies() };
   const now = new Date(), t = nowParts(now);
   const GUN = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
@@ -975,11 +976,12 @@ export async function askBalta(question) {
     `YAKINDA YAPILMIŞ İŞLER:\n${doneT.map((x) => '- ' + x.text).join('\n') || '(yok)'}`,
     `ALINACAKLAR:\n${st.buy.filter((p) => p.status === 'alinacak').slice(0, 40).map((p) => `- ${p.item}${p.quantity ? ' ' + p.quantity : ''}${p.person ? ' — ' + p.person : ''}`).join('\n') || '(yok)'}`,
     `ALINANLAR:\n${st.buy.filter((p) => p.status === 'alindi').slice(0, 30).map((p) => `- ${p.item}${p.quantity ? ' ' + p.quantity : ''}${p.person ? ' — ' + p.person : ''}`).join('\n') || '(yok)'}`,
-    `STOK:\n${st.stock.map((s) => `- ${s.item}: ${s.quantity === 0 ? 'HİÇ KALMADI' : s.quantity == null ? 'miktar bilinmiyor' : 'elde ' + s.quantity + ' ' + (s.unit || '') + ' var'}${s.min_qty != null && s.quantity > 0 && s.quantity <= s.min_qty ? ' (azaldı)' : ''}`).join('\n') || '(yok)'}`,
+    `ENVANTER (süper uygulama${saAge ? `, ${Math.max(1, Math.round((Date.now() - saAge) / 60000))} dk önce alındı` : ''}):\n${sa.map((i) => `- ${i.name}: ${i.quantity === 0 ? 'HİÇ KALMADI' : 'elde ' + i.quantity + ' adet var'}${i.threshold > 0 && i.quantity > 0 && i.quantity <= i.threshold ? ' (azaldı)' : ''}`).join('\n') || '(yok)'}`,
+    `STOK (WhatsApp mesajlarından):\n${st.stock.map((s) => `- ${s.item}: ${s.quantity === 0 ? 'HİÇ KALMADI' : s.quantity == null ? 'miktar bilinmiyor' : 'elde ' + s.quantity + ' ' + (s.unit || '') + ' var'}${s.min_qty != null && s.quantity > 0 && s.quantity <= s.min_qty ? ' (azaldı)' : ''}`).join('\n') || '(yok)'}`,
     `DURUMLAR:\n${st.statuses.slice(0, 40).map((s) => `- ${s.subject}: ${s.state}`).join('\n') || '(yok)'}`,
     `SORU: ${String(question).slice(0, 400)}`,
   ].join('\n\n');
-  if (/stok|elde\b|kaç (tane|adet)/iu.test(lcTr(question)) && !/alınacak|yapılacak|acil/u.test(lcTr(question)) && !st.stock.length) return 'Kayıtlarda stok bilgisi yok. Henüz bir sayım ya da "geldi / bitti" mesajı işlenmedi.' + (st.buy.some((p) => p.status === 'alinacak') ? ' Alınacaklar listesinde ' + st.buy.filter((p) => p.status === 'alinacak').slice(0, 8).map((p) => p.item).join(', ') + ' var.' : '');
+  if (/stok|elde\b|kaç (tane|adet)/iu.test(lcTr(question)) && !/alınacak|yapılacak|acil/u.test(lcTr(question)) && !st.stock.length && !sa.length) return 'Kayıtlarda stok bilgisi yok. Henüz bir sayım ya da "geldi / bitti" mesajı işlenmedi.' + (st.buy.some((p) => p.status === 'alinacak') ? ' Alınacaklar listesinde ' + st.buy.filter((p) => p.status === 'alinacak').slice(0, 8).map((p) => p.item).join(', ') + ' var.' : '');
   const raw = await ollamaChat(SOR_SYSTEM, ctx, z.toJSONSchema(Cevap), SOR_SHOTS, Number(process.env.OLLAMA_CTX || 8192));
   const r = Cevap.safeParse(raw);
   if (!r.success) throw new Error('Model geçerli bir cevap vermedi');

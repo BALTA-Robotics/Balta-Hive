@@ -269,3 +269,7 @@ Panelde (ana sayfa) **Raporu aç (PDF)** ve **Raporu yazdır** düğmeleri çık
 Kurulum: `.env` içine `PRINTER_URL=ipp://192.168.1.191/ipp/print` (HP Color LaserJet MFP M183fw; Ghostscript ile PCL XL öne çevrilip gönderilir (yazıcının PDF yorumlayıcısı işi iptal ediyordu); PRINT_FORMAT=pdf ile PDF gider). Türkçe harfler için `fonts-dejavu-core` yüklü olmalı.
 İsteğe bağlı: `PRINT_DAILY_HOUR=18` her gün o saatten sonra bir rapor otomatik basar (boşsa kapalı).
 Komut satırı: `npm run report -- --check` (yazıcı kuru deneme, kağıt basmaz), `--pdf dosya.pdf`, `--print [--copies 2]`.
+
+## Süper uygulamadan stok çekme
+
+Hive, süper uygulamanın envanterini (`GET /inventory/hive/items`, aynı API anahtarı, salt okunur) her 10 dakikada (`SUPERAPP_ITEMS_MINUTES`) çekip yerelde saklar. "Balta'ya sor" stok sorularında **önce bu envanteri** kullanır ("ENVANTER (süper uygulama)", ne kadar önce alındığıyla), WhatsApp'tan çıkan stok ek bilgidir. Basılı rapora "az / biten" kalemler eklenir, `/api/state` içinde `superappStock` olarak da gelir. Süper uygulamaya ulaşılamazsa son kopya kalır.
