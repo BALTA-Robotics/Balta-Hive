@@ -53,9 +53,12 @@ export function enqueueFromUpdate(groupJid, u) {
       n++;
     } catch (e) { console.error('[superapp] kutuya eklenemedi:', e.message); }
   };
+  // "25 adet vida alındı" hem 'alındı' hem 'stok geldi' diye ayrışır; süper uygulamada bir 'alındı' önerisi onaylanınca zaten stok artar. İkisi de gitseydi onaylanınca stok iki kez artardı.
+  const boughtNow = new Set((u.bought || []).map((p) => norm(p.item)));
   for (const s of u.stock_updates || []) {
     const kind = STOCK_KIND[s.change];
     if (!kind) continue;
+    if (kind === 'ADD' && boughtNow.has(norm(s.item))) continue;
     add(kind, s.item, s.change === 'out' ? 0 : s.quantity ?? null, s.unit, '');
   }
   for (const p of u.to_buy || []) { const q = parseQuantity(p.quantity); add('TO_BUY', p.item, q.quantity, q.unit, p.person); }

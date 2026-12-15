@@ -166,3 +166,14 @@ test('pullPurchases stores the superapp purchase list and keeps the old copy on 
   assert.equal((await sa.pullPurchases(async () => ({ ok: false, status: 404 }))).ok, false);
   assert.equal(store.listPurchases().length, 2);
 });
+
+test('one purchase said once makes one suggestion: a "bought" never also sends the same item as "stock arrived"', () => {
+  store.db.exec('DELETE FROM superapp_outbox; DELETE FROM superapp_purchases');
+  const n = sa.enqueueFromUpdate('g1', {
+    bought: [{ item: 'M5 fiber', quantity: '25 adet' }],
+    stock_updates: [{ item: 'm5 fiber', change: 'add', quantity: 25, unit: 'adet' }, { item: 'Eldiven', change: 'add', quantity: 2 }],
+  });
+  const kinds = store.db.prepare('SELECT payload FROM superapp_outbox ORDER BY id').all().map((r) => { const b = JSON.parse(r.payload).body; return `${b.kind}:${b.item_text}`; });
+  assert.equal(n, 2);
+  assert.deepEqual(kinds, ['ADD:Eldiven', 'BOUGHT:M5 fiber'], 'only the unrelated arrival stays an ADD');
+});
