@@ -11,6 +11,7 @@ import { wa, refreshGroups } from './whatsapp.js';
 import { validateOutput, trainingRecord, askBalta } from './ai.js';
 import fs from 'node:fs';
 import { renderReport, printReport, printEnabled } from './print.js';
+import { ssoEnabled, startLogin, finishLogin, SsoError } from './sso.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -47,7 +48,9 @@ export function startWeb({ processPending, live = {} }) {
   const sign = (data) => crypto.createHmac('sha256', sessionSecret).update(data).digest('base64url');
   const fingerprint = (secret) => crypto.createHash('sha256').update(String(secret)).digest('hex').slice(0, 16);
   const getCookie = (req, name) => (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(name + '='))?.slice(name.length + 1);
+  const SSO_HOURS = 8; // süper uygulamadan gelen oturum kısa: yetki kalkmışsa en geç 8 saat sonra düşer
   function makeSession(user) {
+    if (user.sso) return (() => { const d = b64u(JSON.stringify({ s: 1, u: user.name, r: user.role, e: Date.now() + SSO_HOURS * 3600e3 })); return `${d}.${sign(d)}`; })();
     const data = b64u(JSON.stringify({ u: user.name, m: user.main ? 1 : 0, e: Date.now() + SESSION_DAYS * 864e5, f: fingerprint(user.main ? pass : store.getUser(user.name)?.pass_hash) }));
     return `${data}.${sign(data)}`;
   }
@@ -59,6 +62,7 @@ export function startWeb({ processPending, live = {} }) {
     if (!sig || sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
     let s; try { s = JSON.parse(Buffer.from(data, 'base64url').toString()); } catch { return null; }
     if (!s || s.e < Date.now()) return null;
+    if (s.s) return ssoEnabled() && store.ROLES[s.r] ? { name: s.u, role: s.r, sso: true } : null;
     if (s.m) return pass && s.f === fingerprint(pass) ? { name: s.u, role: 'admin', main: true } : null;
     const dbUser = store.getUser(s.u);
     if (!dbUser || s.f !== fingerprint(dbUser.pass_hash)) return null;
@@ -82,7 +86,7 @@ button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:8px;backgr
 <form method="post" action="/giris"><h1><img src="/img/balta-simge.png" alt="">Balta Hive</h1><p class="s">Balta Robotics · FRC 10213</p>
 <label for="u">Kullanıcı adı</label><input id="u" name="u" autocomplete="username" value="${String(u).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])}" autofocus>
 <label for="p">Şifre</label><input id="p" name="p" type="password" autocomplete="current-password">
-<button>Giriş yap</button>${err ? `<div class="e">${err}</div>` : ''}</form></body></html>`;
+<button>Giriş yap</button>${ssoEnabled() ? '<a href="/sso/start" style="display:block;margin-top:10px;padding:12px;border:1px solid #f5a623;border-radius:8px;color:#f5a623;text-align:center;text-decoration:none;font-weight:700">Süper uygulama ile giriş</a>' : ''}${err ? `<div class="e">${err}</div>` : ''}</form></body></html>`;
 
   // Yanlış şifre denemelerini sınırla (IP başına 10 deneme, sonra 5 dakika bekleme)
   const loginFails = new Map();
@@ -100,6 +104,28 @@ button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:8px;backgr
     loginFails.delete(ip);
     res.setHeader('Set-Cookie', `balta_oturum=${makeSession(user)}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Strict`);
     res.redirect(303, '/');
+  });
+  // Süper uygulama ile giriş (ayarlıysa). Şifreyle giriş yedek olarak her zaman çalışır.
+  app.get('/sso/start', (req, res) => {
+    if (!ssoEnabled()) return res.redirect(302, '/giris');
+    const { state, url } = startLogin();
+    res.setHeader('Set-Cookie', `balta_sso=${state}; Max-Age=600; Path=/; HttpOnly; SameSite=Lax`); // Lax: süper uygulamadan dönerken çerez gelsin
+    res.redirect(302, url);
+  });
+  app.get('/sso/callback', async (req, res) => {
+    if (!ssoEnabled()) return res.redirect(302, '/giris');
+    const clear = 'balta_sso=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax';
+    try {
+      const u = await finishLogin({ code: req.query.code, state: req.query.state, cookieState: getCookie(req, 'balta_sso'), error: req.query.error });
+      store.addLog(null, 'yetki', `🔐 ${u.name} süper uygulama ile giriş yaptı (${store.ROLES[u.role]})`);
+      res.setHeader('Set-Cookie', [clear, `balta_oturum=${makeSession({ sso: true, name: u.name, role: u.role })}; Max-Age=${SSO_HOURS * 3600}; Path=/; HttpOnly; SameSite=Strict`]);
+      res.redirect(303, '/');
+    } catch (e) {
+      if (!(e instanceof SsoError)) console.error('[sso]', e);
+      else if (!e.user) console.warn('[sso]', e.message);
+      res.setHeader('Set-Cookie', clear);
+      res.status(e instanceof SsoError && e.user ? 403 : 502).type('html').send(loginPage(e instanceof SsoError ? e.message : 'Giriş sırasında beklenmeyen bir hata oldu.'));
+    }
   });
   app.post('/cikis', (req, res) => {
     res.setHeader('Set-Cookie', 'balta_oturum=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict');
@@ -119,7 +145,7 @@ button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:8px;backgr
       return next();
     }
     // Giriş yapılmışsa o geçerli (aynı tarayıcıda eski bir ekran çerezi olsa bile)
-    const sess = pass && readSession(req);
+    const sess = readSession(req);
     if (sess) { req.user = sess; return next(); }
     if (keyOk(cookieKey(req))) { req.user = { name: 'Ekran', role: 'ekran' }; return next(); }
     if (!pass) { req.user = { name: 'balta', role: 'admin' }; return next(); }

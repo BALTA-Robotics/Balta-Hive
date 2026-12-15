@@ -277,3 +277,12 @@ Hive, süper uygulamanın envanterini (`GET /inventory/hive/items`, aynı API an
 ## Tek kaynak: süper uygulama (stok ve alınacaklar)
 
 Hive sadece WhatsApp'ı işleyen bir sunucudur: **stok, alınacaklar ve alınanlar için kendi kaydını tutmaz ve hiçbir şeyi onaylamaz.** Her 10 dakikada süper uygulamadan salt okunur çeker (`/inventory/hive/items`, `/inventory/hive/purchase-list`), panel / "Balta'ya sor" / rapor oradan okur. WhatsApp'tan çıkan stok, "alınacak" ve "alındı" bilgileri sadece öneri olarak süper uygulamaya gider ve orada onaylanır. Panelde stok/liste düzenleme düğmeleri yoktur (ilgili API'ler 410 döner), WhatsApp yönetici komutlarıyla stok/liste düzeltme de "süper uygulamadan yapılır" der. Aynı şey için art arda öneri gitmez (süper uygulamada açık satır varsa ya da 12 saat içinde kuyruğa girdiyse). Eski yerel `stock` ve `purchases` tabloları dosyada durur ama kullanılmaz. Gerekli: süper uygulamada `GET /inventory/hive/purchase-list` (Krotom/superapp#30); o yayınlanana kadar liste boş görünür, stok çalışır.
+
+## Panel girişi: süper uygulama ile (SSO)
+
+Giriş sayfasında **"Süper uygulama ile giriş"** düğmesi çıkar (aşağıdaki ayarlar yapılınca); şifreyle giriş yedek olarak aynen çalışır. Standart OpenID Connect (kod + PKCE); token'lar tarayıcıya gitmez, kodu Hive sunucusu token'a çevirir.
+
+1. Süper uygulama yönetiminde (Django admin → OpenID clients) yeni istemci: ad "Balta Hive", **redirect address** `http://192.168.1.210:8080/sso/callback` (Hive'ın adresi, birebir aynı). Oluşturunca gösterilen **gizli anahtar sadece bir kez görünür**.
+2. Hive `.env`: `SSO_ISSUER=https://admin.baltarobotics.org`, `SSO_CLIENT_ID=...`, `SSO_CLIENT_SECRET=...`, `SSO_REDIRECT_URI=http://192.168.1.210:8080/sso/callback`; sonra `systemctl restart balta`.
+3. Yetki (süper uygulamadaki role göre): `ADMIN` ve süper kullanıcı → Admin, `WORKSHOP_ADMIN` / `MENTOR` → Workshop Admin (ikisi de kontrol yetkili). Diğer roller **varsayılan olarak giremez** (panel WhatsApp verisi gösterir). Değiştirmek için `SSO_CONTROL_ROLES` (varsayılan `ADMIN,WORKSHOP_ADMIN,MENTOR`) ve `SSO_VIEWER_ROLES` (salt okunur İzleyici; varsayılan boş), virgülle.
+4. SSO oturumu 8 saat sürer (yetkisi alınan biri en geç o zaman düşer). Giriş `Günlük` kaydına yazılır.
