@@ -190,6 +190,8 @@ export async function warmUp() {
     const t = Date.now();
     if (SMART) await ollamaChat(SMART_SYSTEM, 'MESAJ (Balta): merhaba', SMART_SCHEMA, SMART_SHOTS, Number(process.env.OLLAMA_CTX || 8192));
     else await ollamaChat(LOCAL_SYSTEM, 'AÇIK ACİL DURUMLAR:\n(yok)\n\nMESAJ (Balta): merhaba', LOCAL_SCHEMA);
+    // "Balta'ya sor" kendi yönerge bloğunu kullanır: onu da şimdi işlet. Tüm yollar AYNI bağlam boyutunu (8192) kullanmalı, yoksa Ollama her geçişte modeli yeniden yükler.
+    await ollamaChat(SOR_SYSTEM, 'SORU: merhaba', z.toJSONSchema(Cevap), SOR_SHOTS, Number(process.env.OLLAMA_CTX || 8192));
     console.log(`[AI] model ve yönerge hazır (${((Date.now() - t) / 1000).toFixed(0)} sn)`);
   } catch (e) { console.warn('[AI] ısınma atlandı:', e.message); }
 }
@@ -224,7 +226,7 @@ async function ollamaChat(system, user, schema, shots = FEW_SHOT, ctx = null) {
       stream: true, // Pi'de yanıt uzun sürebilir; akış sayesinde zaman aşımı olmaz
       format: schema,
       keep_alive: process.env.OLLAMA_KEEP_ALIVE || -1, // model bellekte kalır: sessiz saatlerden sonra ilk mesaj ~3 dk beklemesin
-      options: { temperature: 0, num_ctx: ctx || Number(process.env.OLLAMA_CTX || 4096) },
+      options: { temperature: 0, num_ctx: ctx || Number(process.env.OLLAMA_CTX || 8192) },
       messages: [{ role: 'system', content: system }, ...shots, { role: 'user', content: user }],
     }),
   }).catch((e) => { throw new Error(`Ollama'ya ulaşılamadı (${OLLAMA_URL}): ${e.message}`); });
