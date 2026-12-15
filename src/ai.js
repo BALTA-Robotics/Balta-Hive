@@ -951,6 +951,14 @@ const gunFark = (due, now) => {
   return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(t.y, t.m - 1, t.d)) / 864e5);
 };
 const relLabel = (n) => (n < 0 ? `GECİKTİ: süresi ${-n} gün önce doldu` : n === 0 ? 'BUGÜN' : n === 1 ? 'YARIN' : `${n} gün sonra`);
+// Küçük model, kayıt boşken yönergedeki ÖRNEK eşyaları (somun, pil, lehim teli...) gerçekmiş gibi söyleyebiliyor. İki önlem: (1) stok boşken stok sorusuna modele sormadan cevap ver,
+// (2) cevapta örneklerde geçip gerçek kayıtlarda geçmeyen bir ifade varsa cevabı çöpe at.
+const ORNEK_KELIMELER = ['somun', 'pil', 'lehim teli', 'şasi', 'sunum prova', 'ali'];
+const lcTr = (x) => String(x).toLocaleLowerCase('tr-TR');
+export function uydurmaVar(cevap, kayit) {
+  const a = lcTr(cevap), k = lcTr(kayit);
+  return ORNEK_KELIMELER.some((w) => new RegExp(`(^|[^\\p{L}])${w}`, 'u').test(a) && !new RegExp(`(^|[^\\p{L}])${w}`, 'u').test(k));
+}
 export async function askBalta(question) {
   if (PROVIDER !== 'ollama') throw new Error('Balta\'ya sor sadece yerel modelle çalışır');
   const st = { stock: store.listStock(), todos: store.listTodos(), buy: store.listPurchases(), statuses: store.listStatuses(), open: store.openEmergencies() };
@@ -971,8 +979,11 @@ export async function askBalta(question) {
     `DURUMLAR:\n${st.statuses.slice(0, 40).map((s) => `- ${s.subject}: ${s.state}`).join('\n') || '(yok)'}`,
     `SORU: ${String(question).slice(0, 400)}`,
   ].join('\n\n');
+  if (/stok|elde\b|kaç (tane|adet)/iu.test(lcTr(question)) && !/alınacak|yapılacak|acil/u.test(lcTr(question)) && !st.stock.length) return 'Kayıtlarda stok bilgisi yok. Henüz bir sayım ya da "geldi / bitti" mesajı işlenmedi.' + (st.buy.some((p) => p.status === 'alinacak') ? ' Alınacaklar listesinde ' + st.buy.filter((p) => p.status === 'alinacak').slice(0, 8).map((p) => p.item).join(', ') + ' var.' : '');
   const raw = await ollamaChat(SOR_SYSTEM, ctx, z.toJSONSchema(Cevap), SOR_SHOTS, Number(process.env.OLLAMA_CTX || 8192));
   const r = Cevap.safeParse(raw);
   if (!r.success) throw new Error('Model geçerli bir cevap vermedi');
-  return r.data.cevap.replace(/\{[A-ZÇĞİÖŞÜ ]+\}\s*/g, '').trim();
+  const cevap = r.data.cevap.replace(/\{[A-ZÇĞİÖŞÜ ]+\}\s*/g, '').trim();
+  if (uydurmaVar(cevap, ctx)) return 'Kayıtlarda bu bilgi yok.';
+  return cevap;
 }

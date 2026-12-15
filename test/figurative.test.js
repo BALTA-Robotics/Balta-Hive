@@ -10,3 +10,10 @@ test('figurative, past or sports talk is not an emergency', () => {
 test('real alarms stay alarms, even with a figurative word in them', () => {
   for (const m of ['ACİL! atölyede yangın çıktı, herkes çıksın', 'su kaçağı var, zemin su doldu, acil bakın', 'gaz kokusu var, girmeyin', 'sanki gaz kokusu var gibi', 'yangın var! imdat', 'maç salonunda yangın çıktı acil yardım']) assert.equal(isFigurative(lc(m)), false, m);
 });
+
+test('an answer that repeats prompt-example items absent from the real records is rejected', async () => {
+  const { uydurmaVar } = await import('../src/ai.js');
+  assert.equal(uydurmaVar('Stokta somun, pil, lehim teli ve tornavida bulunmamaktadır.', 'STOK:\n(yok)\n\nALINACAKLAR:\n- Tornavida 10 adet'), true);
+  assert.equal(uydurmaVar('Stokta 50 adet somun var.', 'STOK:\n- Somun: elde 50 adet var'), false);
+  assert.equal(uydurmaVar('Alınacaklarda tornavida var.', 'ALINACAKLAR:\n- Tornavida'), false);
+});
