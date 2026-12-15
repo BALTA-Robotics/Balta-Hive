@@ -181,6 +181,22 @@ function findOllama() {
     : ['/usr/local/bin/ollama', '/usr/bin/ollama', 'ollama'];
   return cands.find((p) => !path.isAbsolute(p) || fs.existsSync(p));
 }
+// Açılışta modeli belleğe al (boş istek): ilk gerçek mesaj soğuk başlangıç beklemesin. Hata olursa sessizce geçer.
+export async function warmUp() {
+  if (PROVIDER !== 'ollama' || process.env.OLLAMA_WARMUP === '0') return;
+  try {
+    await ensureOllama();
+    const t = Date.now();
+    await fetch(`${OLLAMA_URL}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: OLLAMA_MODEL, prompt: '', keep_alive: process.env.OLLAMA_KEEP_ALIVE || -1, options: { num_ctx: Number(process.env.OLLAMA_CTX || 4096) } }) });
+    console.log(`[AI] model hazır (${((Date.now() - t) / 1000).toFixed(1)} sn)`);
+  } catch (e) { console.warn('[AI] ısınma atlandı:', e.message); }
+}
+
+// Mecaz / geçmiş zaman / spor-eğlence bağlamı: "yangın gibi atmosfer", "dün maçta yangın vardı" acil değildir. Açık "acil/imdat/yardım" ifadesi varsa yine acil sayılır.
+const EXPLICIT_ALARM = /(?<!\p{L})(acil|imdat|yard[ıi]m|hemen gel|yeti[şs]in)/u;
+const FIGURATIVE = /((yang[ıi]n|patlama|bomba|felaket|savaş|kıyamet) gibi|kadar sıcak|maç|mac[ıi]|turnuva|konser|film|dizi|oyun|şaka|espri|dün|geçen (hafta|sene|yıl|gün)|ge[çc]en|oldu(ydu| ki)|vard[ıi]\b|atmosfer|goller?|gol\b)/u;
+export const isFigurative = (t) => FIGURATIVE.test(t) && !EXPLICIT_ALARM.test(t);
+
 async function ensureOllama() {
   const up = await fetch(`${OLLAMA_URL}/api/version`).then((r) => r.ok).catch(() => false);
   if (up || Date.now() - lastSpawn < 60_000) return;
@@ -205,7 +221,7 @@ async function ollamaChat(system, user, schema, shots = FEW_SHOT, ctx = null) {
       model: OLLAMA_MODEL,
       stream: true, // Pi'de yanıt uzun sürebilir; akış sayesinde zaman aşımı olmaz
       format: schema,
-      keep_alive: '30m',
+      keep_alive: process.env.OLLAMA_KEEP_ALIVE || -1, // model bellekte kalır: sessiz saatlerden sonra ilk mesaj ~3 dk beklemesin
       options: { temperature: 0, num_ctx: ctx || Number(process.env.OLLAMA_CTX || 4096) },
       messages: [{ role: 'system', content: system }, ...shots, { role: 'user', content: user }],
     }),
@@ -402,7 +418,7 @@ async function analyzeLocal(groupJid, messages) {
       const qty = it.miktar != null ? `${it.miktar}${it.birim ? ' ' + it.birim : ''}` : null;
       switch (it.tur) {
         case 'acil': {
-          if (resolvedMsg) break; // "çözüldü" geçen mesaj yeni acil açmaz
+          if (resolvedMsg || isFigurative(t)) break; // "çözüldü" geçen ya da mecaz/geçmiş mesaj yeni acil açmaz
           // Model uydurmasın: mesajda gerçekten tehlike/aciliyet bildiren bir ifade olmalı
           if (!DANGER.test(t) && !CRITICAL.test(t) && !/(acil|imdat|hemen gel|yeti[şs]in|tehlike)/u.test(t)) break;
           if (u.emergencies_new.length > before.emergencies) break; // bir mesajdan en fazla bir acil
@@ -447,7 +463,7 @@ async function analyzeLocal(groupJid, messages) {
       pushStock({ ...r, item: canon(r.item) });
     }
     // Tehlike bildiren ama model "acil" demediyse: yine de acil aç
-    if (DANGER.test(t) && !resolvedMsg && u.emergencies_new.length === before.emergencies && !open.some((e) => sameItem(e.title.split(/\s+/)[0], titleFrom(m.text).split(/\s+/)[0]))) {
+    if (DANGER.test(t) && !resolvedMsg && !isFigurative(t) && u.emergencies_new.length === before.emergencies && !open.some((e) => sameItem(e.title.split(/\s+/)[0], titleFrom(m.text).split(/\s+/)[0]))) {
       u.emergencies_new.push({ title: titleFrom(m.text), detail: `${m.sender}: ${m.text}`, severity: CRITICAL.test(t) ? 'kritik' : 'yuksek' });
     }
 
