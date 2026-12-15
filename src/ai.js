@@ -967,10 +967,41 @@ export function stokIcinSec(stock, question) {
   const pick = hit.length ? hit.slice(0, 30) : low.slice(0, 40);
   return { lines: pick.map(stokSatiri), kisaltildi: pick.length < stock.length };
 }
+// Stok ve alınacaklar sorularını 3B modele bırakmayız (uydurma yapıyor): kayıtlardan doğrudan cevaplarız. Sadece serbest sorular (işler, durumlar...) modele gider.
+const kelimeler = (q) => lcTr(q).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 && !/^(stok|stokta|stoktaki|kalan|kaç|tane|adet|neler|ne|var|mı|mi|durum|durumu|nedir|nerede|elde|bizde|listele|göster|kaldı|miktar|miktarı|bana|söyle|lazım)/u.test(w));
+const parca = (a) => lcTr(a).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const dk = (at) => (at ? `${Math.max(1, Math.round((Date.now() - at) / 60000))} dk önce` : null);
+export function stokCevabi(question, stock, at) {
+  const q = lcTr(question);
+  if (!/stok|elde|kaç (tane|adet)|kaldı|var mı|miktar/u.test(q) || /alınacak|yapılacak|acil|görev|alınan/u.test(q)) return null;
+  if (!stock.length) return 'Süper uygulamadan stok bilgisi henüz alınamadı.';
+  const line = (x) => `${x.item}: ${x.quantity === 0 ? 'bitti' : x.quantity + ' ' + (x.unit || 'adet')}${x.min_qty != null && x.quantity > 0 && x.quantity <= x.min_qty ? ' (azaldı)' : ''}`;
+  const src = `(süper uygulama${at ? ', ' + dk(at) + ' alındı' : ''})`;
+  const words = kelimeler(question).map((w) => w.slice(0, Math.max(4, w.length - 2)));
+  if (words.length) {
+    const hit = stock.filter((x) => { const t = parca(x.item); return words.some((w) => t.some((tok) => tok.startsWith(w))); });
+    if (!hit.length) return `Süper uygulamada "${kelimeler(question).join(' ')}" adlı bir kalem bulunamadı ${src}.`;
+    return `${hit.slice(0, 10).map(line).join('; ')}${hit.length > 10 ? ` ve ${hit.length - 10} kalem daha` : ''} ${src}.`;
+  }
+  const out = stock.filter((x) => x.quantity === 0), low = stock.filter((x) => x.quantity > 0 && x.min_qty != null && x.quantity <= x.min_qty);
+  return `Süper uygulamada ${stock.length} kalem kayıtlı ${src}. Biten: ${out.map((x) => x.item).join(', ') || 'yok'}. Azalan: ${low.map((x) => `${x.item} (${x.quantity})`).join(', ') || 'yok'}.`;
+}
+export function listeCevabi(question, purchases, at) {
+  const q = lcTr(question);
+  if (!/alınacak|alınan|satın|sipariş|ne almalı/u.test(q) || /yapılacak|acil|görev/u.test(q)) return null;
+  if (!at) return 'Alınacaklar listesi süper uygulamadan henüz alınamadı.';
+  const done = /alınan(lar)?\b|aldık|alındı/u.test(q) && !/alınacak/u.test(q);
+  const rows = purchases.filter((p) => p.status === (done ? 'alindi' : 'alinacak'));
+  const src = `(süper uygulama, ${dk(at)} alındı)`;
+  if (!rows.length) return `${done ? 'Alınanlar' : 'Alınacaklar'} listesi boş ${src}.`;
+  return `${done ? 'Alınanlar' : 'Alınacaklar'}: ${rows.slice(0, 15).map((p) => `${p.item}${p.quantity ? ' ' + p.quantity : ''}${p.person ? ' (' + p.person + ')' : ''}`).join('; ')}${rows.length > 15 ? ` ve ${rows.length - 15} tane daha` : ''} ${src}.`;
+}
 export async function askBalta(question) {
   if (PROVIDER !== 'ollama') throw new Error('Balta\'ya sor sadece yerel modelle çalışır');
   const saAge = store.superappItemsAt();
   const st = { stock: store.listStock(), todos: store.listTodos(), buy: store.listPurchases(), statuses: store.listStatuses(), open: store.openEmergencies() };
+  const dogrudan = stokCevabi(question, st.stock, saAge) ?? listeCevabi(question, st.buy, store.superappPurchasesAt());
+  if (dogrudan) return dogrudan;
   const now = new Date(), t = nowParts(now);
   const GUN = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
   const AY = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];

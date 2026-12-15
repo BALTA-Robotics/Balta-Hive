@@ -28,3 +28,21 @@ test('ask: a 254-item inventory is cut down to the relevant and the low items', 
   assert.equal(general.lines.length, 2); assert.ok(general.lines.some((l) => l.includes('HİÇ KALMADI')) && general.lines.some((l) => l.includes('azaldı')));
   assert.equal(general.kisaltildi, true);
 });
+
+test('stock and list questions are answered straight from the superapp copy, never by the model', async () => {
+  const { stokCevabi, listeCevabi } = await import('../src/ai.js');
+  const stock = [{ item: 'Düz Tornavida', quantity: 15, min_qty: null, unit: 'adet' }, { item: 'Rico Yıldız Tornavida', quantity: 0, min_qty: null }, { item: 'Düz Uçlu Tornavida', quantity: 3, min_qty: 5 }, { item: 'M6 Vida', quantity: 40, min_qty: 10 }];
+  const at = Date.now();
+  assert.match(stokCevabi('tornavida kaç tane var', stock, at), /Düz Tornavida: 15 adet.*Rico Yıldız Tornavida: bitti.*Düz Uçlu Tornavida: 3 adet \(azaldı\)/);
+  assert.match(stokCevabi('vida kaç tane', stock, at), /M6 Vida: 40 adet/);
+  assert.doesNotMatch(stokCevabi('vida kaç tane', stock, at), /Tornavida/, '"vida" must not match inside "tornavida"');
+  assert.match(stokCevabi('eldiven kaç tane var', stock, at), /"eldiven" adlı bir kalem bulunamadı/);
+  assert.match(stokCevabi('stokta neler var', stock, at), /4 kalem kayıtlı.*Biten: Rico Yıldız Tornavida.*Azalan: Düz Uçlu Tornavida \(3\)/);
+  assert.equal(stokCevabi('bugün neler yapılacak', stock, at), null);
+  assert.match(stokCevabi('stok var mı', [], 0), /henüz alınamadı/);
+  const buy = [{ item: 'Kablo', status: 'alinacak', quantity: '5 m', person: 'Ayşe' }, { item: 'Eldiven', status: 'alindi', quantity: '' }];
+  assert.match(listeCevabi('alınacaklar neler', buy, at), /Kablo 5 m \(Ayşe\)/);
+  assert.match(listeCevabi('alınanlar', buy, at), /Eldiven/);
+  assert.match(listeCevabi('alınacaklar neler', buy, 0), /henüz alınamadı/);
+  assert.equal(listeCevabi('yapılacaklar neler', buy, at), null);
+});
