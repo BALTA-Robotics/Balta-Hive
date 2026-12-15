@@ -60,3 +60,15 @@ test('item matching keeps numbers and meaning suffixes apart, but still merges p
   assert.equal(sameItem('M6 vidalar', 'M6 vida'), true, 'plurals still merge when the numbers agree');
   assert.equal(sameItem('Boya', 'Boyalı'), false);
 });
+
+test('units: a made-up unit ("5 topu" for "beş tane") becomes adet; real units said in the text stay', async () => {
+  const { normUnit } = await import('../src/ai.js');
+  assert.equal(normUnit('topu', 'beş tane m6 alyan alınacak'), 'adet');
+  assert.equal(normUnit('tane', 'beş tane m6 alyan alınacak'), 'adet');
+  assert.equal(normUnit('adet', '25 adet m5 fiberli alınacak'), 'adet');
+  assert.equal(normUnit('torba', '3 torba çimento lazım'), 'torba');
+  assert.equal(normUnit('top', 'iki top kablo alınacak'), 'top');
+  assert.equal(normUnit('top', 'beş tane m6 alyan alınacak'), 'adet', 'a unit that is not in the message is not trusted');
+  assert.equal(normUnit('kutu', '3 torba çimento lazım'), 'torba', 'the unit the person actually said wins');
+  assert.equal(normUnit(null, 'bir şey'), null);
+});

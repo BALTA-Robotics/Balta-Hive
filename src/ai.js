@@ -277,6 +277,18 @@ export const sameItem = (a, b) => {
 const singular = (name) => { const w = name.trim().split(/\s+/); const last = w.pop(); w.push(last.length > 5 ? last.replace(/(ler|lar)$/u, '') : last); return cap(w.join(' ')); };
 const UNIT = '(kamyon|t[ıi]r|araba|torba|koli|paket|adet|kg|kilo|gram|litre|lt|metre|mt|kutu|[çc]uval|ton|top|rulo|[şs]i[şs]e|bidon|palet|teneke|kova|tane|metrek[üu]p|m3|m2)';
 const NUM = '(\\d+(?:[.,]\\d+)?)';
+// Birim denetimi: model "beş tane"yi "5 topu" yapabiliyor. Birim bilinen bir birim değilse ya da mesajda hiç geçmiyorsa 'adet' olur; 'tane' = 'adet'.
+export const normUnit = (birim, text) => {
+  if (birim == null || String(birim).trim() === '') return birim ?? null;
+  const b = lc(String(birim)).trim();
+  if (/^(tane|adet)$/u.test(b)) return 'adet';
+  const known = new RegExp(`^${UNIT}$`, 'u').test(b);
+  const inText = lc(text || '').split(/[^\p{L}\d]+/u).includes(b);
+  if (known && (inText || !text)) return b;
+  const said = lc(text || '').match(new RegExp(`(?:^|[^\\p{L}])${UNIT}(?![\\p{L}])`, 'u'));
+  return said ? (/^tane$/u.test(said[1]) ? 'adet' : said[1]) : 'adet';
+};
+
 const STOCK_VERB = '(kald[ıi]|kulland[ıi]k|kullan[ıi]ld[ıi]|harcand[ıi]|harcad[ıi]k|geldi)';
 const NOT_ITEM = new Set(['iş', 'işler', 'mesai', 'toplantı', 'maç', 'gün', 'ders', 'vardiya', 'çalışma', 'tatil', 'süre', 'hafta', 'zaman', 'saat', 'bugün', 'yarın', 'şimdi', 'daha', 'sadece', 'ancak', 'artık', 'hepsi', 'her', 'şey', 'sorun', 'mesele', 'olay', 'kavga', 'çay']);
 const RESOLVED = /(çözüldü|halloldu|hallettik|tamir edildi|düzeldi|giderildi|söndürüldü|kontrol alt[ıi]na|sorun kalmad[ıi]|sorun yok|hastaneye (götürüldü|kald[ıi]r[ıi]ld[ıi])|toparland[ıi])/u;
@@ -421,6 +433,7 @@ async function analyzeLocal(groupJid, messages) {
       const unitLead = (it.konu || '').trim().match(new RegExp('^' + UNIT + '\\s+(.+)', 'iu'));
       if (unitLead) { it.konu = unitLead[2]; if (!it.birim || !new RegExp('^' + UNIT + '$', 'iu').test(it.birim)) it.birim = lc(unitLead[1]); }
       if (it.birim && /^(piece|pieces|pcs|unit|units|item|items|pc)$/i.test(it.birim)) it.birim = 'adet';
+      it.birim = normUnit(it.birim, m.text);
     }
     for (const it of items) {
       let konu = cap((it.konu || '').trim());
@@ -737,6 +750,7 @@ async function analyzeSmart(groupJid, messages) {
       if (/^(stok|alin)/.test(it.tur)) konu = konu.replace(/^[\d.,]+\s+/, (q) => { if (it.miktar == null) it.miktar = Number(q.replace(',', '.')); return ''; });
       const ul = konu.match(new RegExp('^' + UNIT + '\\s+(.+)', 'iu'));
       if (ul) { konu = ul[2]; it.birim ??= lc(ul[1]); }
+      it.birim = normUnit(it.birim, m.text);
       konu = cap(konu).slice(0, 140);
       if (!konu && !['acil_cozuldu', 'gorev_yapildi', 'gorev_tarih', 'alindi'].includes(it.tur)) continue;
       switch (it.tur) {
