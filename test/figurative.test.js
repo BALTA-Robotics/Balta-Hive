@@ -72,3 +72,15 @@ test('units: a made-up unit ("5 topu" for "beş tane") becomes adet; real units 
   assert.equal(normUnit('kutu', '3 torba çimento lazım'), 'torba', 'the unit the person actually said wins');
   assert.equal(normUnit(null, 'bir şey'), null);
 });
+
+test('a bought message finds the open to-buy row named in full, even if the model shortened the item', async () => {
+  const { openRowInText } = await import('../src/ai.js');
+  const rows = [{ id: 1, item: 'M6' }, { id: 2, item: 'M6 alyan' }, { id: 3, item: 'M5 fiberli' }];
+  assert.equal(openRowInText(rows, 'beş tane m6 alyan alındı').id, 2, 'the longest row that is fully in the message');
+  assert.equal(openRowInText(rows, '25 adet m5 fiberli alındı').id, 3);
+  assert.equal(openRowInText(rows, '25 adet m5 fiber alındı'), null, 'fiber alone is not fiberli');
+  assert.equal(openRowInText(rows, 'vida aldık'), null);
+  assert.equal(openRowInText([], 'm6 alyan alındı'), null);
+  assert.equal(openRowInText([{ id: 9, item: 'M5 fiber' }], '25 adet m5 fiberli alındı'), null, 'a -li tail is another product');
+  assert.equal(openRowInText([{ id: 9, item: 'M6 alyan' }], 'beş tane m6 alyanlar alındı').id, 9, 'plain suffixes still match');
+});

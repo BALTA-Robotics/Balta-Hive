@@ -278,6 +278,18 @@ const singular = (name) => { const w = name.trim().split(/\s+/); const last = w.
 const UNIT = '(kamyon|t[ıi]r|araba|torba|koli|paket|adet|kg|kilo|gram|litre|lt|metre|mt|kutu|[çc]uval|ton|top|rulo|[şs]i[şs]e|bidon|palet|teneke|kova|tane|metrek[üu]p|m3|m2)';
 const NUM = '(\\d+(?:[.,]\\d+)?)';
 // Birim denetimi: model "beş tane"yi "5 topu" yapabiliyor. Birim bilinen bir birim değilse ya da mesajda hiç geçmiyorsa 'adet' olur; 'tane' = 'adet'.
+// "beş tane m6 alyan alındı": model adı "m6"ya kısaltsa bile, mesajda tamamı geçen açık bir alınacak satırı varsa o satır kastedilmiştir (en çok kelimeli olan).
+export const openRowInText = (rows, text) => {
+  const words = lc(text || '').split(/[^\p{L}\d]+/u).filter(Boolean);
+  const has = (w) => words.some((x) => x === w || (w.length >= 3 && x.startsWith(w) && !MEANING_TAIL.test(x.slice(w.length))));
+  let best = null, bestN = 0;
+  for (const r of rows || []) {
+    const rw = lc(r.item || '').split(/[^\p{L}\d]+/u).filter(Boolean);
+    if (rw.length > bestN && rw.length >= 1 && rw.every(has)) { best = r; bestN = rw.length; }
+  }
+  return best;
+};
+
 export const normUnit = (birim, text) => {
   if (birim == null || String(birim).trim() === '') return birim ?? null;
   const b = lc(String(birim)).trim();
@@ -803,7 +815,7 @@ async function analyzeSmart(groupJid, messages) {
           break;
         }
         case 'alindi': {
-          const p = toBuyOpen.find((x) => x.id === it.no);
+          const p = toBuyOpen.find((x) => x.id === it.no) || openRowInText(toBuyOpen, m.text);
           const item = p ? p.item : konu ? canon(konu) : null;
           if (!item || u.bought.some((x) => sameItem(x.item, item))) break;
           u.bought.push({ item, quantity: qtyText(it) || p?.quantity || null, person: m.sender, note: null });
