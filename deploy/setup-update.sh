@@ -21,5 +21,8 @@ CONF
 fi
 systemctl daemon-reload
 systemctl enable --now balta-update.timer
-echo "Self-update is on: it follows origin/$(git -C "$DIR" rev-parse --abbrev-ref HEAD) of $(git -C "$DIR" remote get-url origin)"
+# root may not run git in a checkout somebody else owns ("dubious ownership"): ask as the owner, like the updater does
+OWNER=$(stat -c %U "$DIR")
+g() { if [ "$OWNER" != root ] && command -v runuser >/dev/null 2>&1; then runuser -u "$OWNER" -- git -C "$DIR" "$@"; else git -C "$DIR" "$@"; fi; }
+echo "Self-update is on: it follows origin/$(g rev-parse --abbrev-ref HEAD) of $(g remote get-url origin)"
 echo "  check now:   sudo systemctl start balta-update    watch: journalctl -u balta-update -f    last result: cat $STATE/last"
