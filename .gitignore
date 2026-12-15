@@ -10,3 +10,4 @@ balta-hive-egitim.jsonl
 balta-hive-gguf/
 egitim/__pycache__/
 node_modules.previous/
+bench-results/

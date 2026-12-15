@@ -286,3 +286,20 @@ Giriş sayfasında **"Süper uygulama ile giriş"** düğmesi çıkar (aşağıd
 2. Hive `.env`: `SSO_ISSUER=https://admin.baltarobotics.org`, `SSO_CLIENT_ID=...`, `SSO_CLIENT_SECRET=...`, `SSO_REDIRECT_URI=http://192.168.1.210:8080/sso/callback`; sonra `systemctl restart balta`.
 3. Yetki (süper uygulamadaki role göre): `ADMIN` ve süper kullanıcı → Admin, `WORKSHOP_ADMIN` / `MENTOR` → Workshop Admin (ikisi de kontrol yetkili). Diğer roller **varsayılan olarak giremez** (panel WhatsApp verisi gösterir). Değiştirmek için `SSO_CONTROL_ROLES` (varsayılan `ADMIN,WORKSHOP_ADMIN,MENTOR`) ve `SSO_VIEWER_ROLES` (salt okunur İzleyici; varsayılan boş), virgülle.
 4. SSO oturumu 8 saat sürer (yetkisi alınan biri en geç o zaman düşer). Giriş `Günlük` kaydına yazılır.
+
+## Model karşılaştırması (hangi yerel model daha iyi?)
+
+`scripts/model-bench.js`, adayları Hive'ın **gerçek** analiz hattında (aynı istemler, kurallar, denetimler) 19 Türkçe test mesajıyla dener ve doğruluk + hız tablosu çıkarır. Mini PC'de çalıştırın (hız o makineye göre ölçülür):
+
+```sh
+sudo systemctl stop balta            # bellek boşalsın (iş bitince: sudo systemctl start balta)
+cd ~/Balta-Hive
+node scripts/model-bench.js --list                       # test mesajları
+node scripts/model-bench.js --pull qwen2.5:3b qwen3:4b gemma3:4b-it-qat qwen2.5:7b   # indirir (bir kerelik, birkaç GB) ve dener
+node scripts/model-bench.js --modes kural --reps 2 qwen3:4b                          # tek model, tek mod, 2 tekrar
+```
+
+- Her model **kural** (şu anki: küçük model + Türkçe kurallar) ve **akilli** (model kendisi karar verir) modunda denenir. Not: 3B'den büyük modeller otomatik "akilli" moda geçer; tabloda hangisinin daha iyi olduğunu görürsünüz. Kazanan model için `.env`'e `OLLAMA_MODEL=...` ve gerekirse `ANLAMA=kural|akilli` yazın.
+- Qwen3 gibi "düşünen" modellerde düşünme otomatik kapatılır (`OLLAMA_THINK=0`); aynı ayar `.env`'de de kullanılabilir.
+- Sonuç `bench-results/*.json` dosyasına yazılır (hangi mesajda ne yanlış gitti). Test mesajlarını `scripts/bench-lib.js` içindeki `CASES` listesine ekleyerek çoğaltabilirsiniz.
+- Dikkat: bir modeli ilk kez çalıştırmak (indirme + yükleme) uzun sürer; 8 GB RAM'de 7B model sınırdadır, yavaşlarsa 4B modeller tercih edilir.

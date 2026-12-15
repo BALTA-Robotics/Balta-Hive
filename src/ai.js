@@ -225,6 +225,7 @@ async function ollamaChat(system, user, schema, shots = FEW_SHOT, ctx = null) {
       model: OLLAMA_MODEL,
       stream: true, // Pi'de yanıt uzun sürebilir; akış sayesinde zaman aşımı olmaz
       format: schema,
+      ...(process.env.OLLAMA_THINK === '0' ? { think: false } : {}), // Qwen3 gibi "düşünen" modellerde düşünmeyi kapatır (aksi halde her mesaj çok yavaş)
       keep_alive: process.env.OLLAMA_KEEP_ALIVE || -1, // model bellekte kalır: sessiz saatlerden sonra ilk mesaj ~3 dk beklemesin
       options: { temperature: 0, num_ctx: ctx || Number(process.env.OLLAMA_CTX || 8192) },
       messages: [{ role: 'system', content: system }, ...shots, { role: 'user', content: user }],
