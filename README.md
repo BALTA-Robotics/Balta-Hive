@@ -266,6 +266,6 @@ Sessiz saatler: `hive-beep mute` (sadece acil, servis çökmesi, uyarı ve başa
 ## Rapor yazdırma
 
 Panelde (ana sayfa) **Raporu aç (PDF)** ve **Raporu yazdır** düğmeleri çıkar (yazdırma sadece Admin / Workshop Admin). Rapor tek sayfa A4: açık acil durumlar, alınacaklar, az/biten stok, açık işler (geciken kırmızı), bugün yapılanlar. Ham mesaj metni girmez.
-Kurulum: `.env` içine `PRINTER_URL=ipp://192.168.1.191/ipp/print` (HP Color LaserJet MFP M183fw; PDF'i doğrudan basar, sürücü gerekmez). Türkçe harfler için `fonts-dejavu-core` yüklü olmalı.
+Kurulum: `.env` içine `PRINTER_URL=ipp://192.168.1.191/ipp/print` (HP Color LaserJet MFP M183fw; Ghostscript ile PCL XL öne çevrilip gönderilir (yazıcının PDF yorumlayıcısı işi iptal ediyordu); PRINT_FORMAT=pdf ile PDF gider). Türkçe harfler için `fonts-dejavu-core` yüklü olmalı.
 İsteğe bağlı: `PRINT_DAILY_HOUR=18` her gün o saatten sonra bir rapor otomatik basar (boşsa kapalı).
 Komut satırı: `npm run report -- --check` (yazıcı kuru deneme, kağıt basmaz), `--pdf dosya.pdf`, `--print [--copies 2]`.

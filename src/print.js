@@ -3,6 +3,7 @@
 // PRINT_DAILY_HOUR (İstanbul saati) verilirse her gün o saatten sonra bir kez otomatik basılır; verilmezse sadece istenince basılır.
 import PDFDocument from 'pdfkit';
 import fs from 'node:fs';
+import { spawn } from 'node:child_process';
 import * as store from './db.js';
 import { beep } from './beep.js';
 
@@ -97,11 +98,11 @@ const be16 = (n) => { const b = Buffer.alloc(2); b.writeUInt16BE(n); return b; }
 const be32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
 const attr = (tag, name, value) => Buffer.concat([Buffer.from([tag]), be16(name.length), Buffer.from(name), be16(value.length), value]);
 const str = (tag, name, v) => attr(tag, name, Buffer.from(v, 'utf8'));
-export function ippPrintJob(pdf, { uri, user = 'balta-hive', title = 'Balta Hive Raporu', copies = 1, op = 0x0002 }) {
+export function ippPrintJob(pdf, { uri, user = 'balta-hive', title = 'Balta Hive Raporu', copies = 1, op = 0x0002, format = 'application/pdf' }) {
   return Buffer.concat([
     Buffer.from([2, 0]), be16(op), be32(1), Buffer.from([0x01]),
     str(0x47, 'attributes-charset', 'utf-8'), str(0x48, 'attributes-natural-language', 'en'), str(0x45, 'printer-uri', uri),
-    str(0x42, 'requesting-user-name', user), str(0x42, 'job-name', title), str(0x49, 'document-format', 'application/pdf'),
+    str(0x42, 'requesting-user-name', user), str(0x42, 'job-name', title), str(0x49, 'document-format', format),
     Buffer.from([0x02]), attr(0x21, 'copies', be32(Math.min(Math.max(copies, 1), 5))),
     Buffer.from([0x03]), pdf,
   ]);
@@ -129,6 +130,23 @@ export async function checkPrinter() {
   return parseIppResponse(Buffer.from(await res.arrayBuffer()));
 }
 
+// Bu HP yazıcının kendi PDF yorumlayıcısı (gömülü TrueType yazı tipi) işi "aborted-by-system" ile iptal ediyor. Ghostscript ile PCL XL'e çevirip gönderiyoruz:
+// yazıcı onu yerel olarak anlar. gs yoksa ya da PRINT_FORMAT=pdf ise PDF gider.
+export function toPclXl(pdf) {
+  return new Promise((resolve, reject) => {
+    const gs = spawn('gs', ['-q', '-dNOPAUSE', '-dBATCH', '-dSAFER', '-sDEVICE=pxlcolor', '-sPAPERSIZE=a4', '-r600', '-sOutputFile=-', '-'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const out = []; let err = '';
+    gs.stdout.on('data', (c) => out.push(c)); gs.stderr.on('data', (c) => { err += c; });
+    gs.on('error', reject);
+    gs.on('close', (code) => (code === 0 && out.length ? resolve(Buffer.concat(out)) : reject(new Error(`gs ${code} ${err.slice(0, 200)}`))));
+    gs.stdin.on('error', () => {}); gs.stdin.end(pdf);
+  });
+}
+export async function jobBody(pdf) {
+  if ((process.env.PRINT_FORMAT || 'pclxl') === 'pdf') return { data: pdf, format: 'application/pdf' };
+  try { return { data: await toPclXl(pdf), format: 'application/vnd.hp-PCLXL' }; } catch (e) { console.warn('[yazıcı] PCL XL çevirisi yapılamadı, PDF gönderiliyor:', e.message); return { data: pdf, format: 'application/pdf' }; }
+}
+
 let lastPrint = 0;
 export async function printReport({ copies = 1, user = 'balta-hive', force = false } = {}) {
   if (!printEnabled()) throw new Error('Yazıcı tanımlı değil (.env içinde PRINTER_URL yok).');
@@ -136,11 +154,12 @@ export async function printReport({ copies = 1, user = 'balta-hive', force = fal
   lastPrint = Date.now();
   const pdf = await renderReport();
   const uri = printerUrl();
-  const res = await fetch(uri.replace(/^ipp/, 'http'), { method: 'POST', headers: { 'Content-Type': 'application/ipp' }, body: ippPrintJob(pdf, { uri, user, copies }), signal: AbortSignal.timeout(30_000) });
+  const { data, format } = await jobBody(pdf);
+  const res = await fetch(uri.replace(/^ipp/, 'http'), { method: 'POST', headers: { 'Content-Type': 'application/ipp' }, body: ippPrintJob(data, { uri, user, copies, format }), signal: AbortSignal.timeout(30_000) });
   const out = parseIppResponse(Buffer.from(await res.arrayBuffer()));
   if (!out.ok) { beep('warn'); throw new Error(`Yazıcı reddetti (0x${out.status.toString(16)}) ${out.message}`); }
   store.addLog(null, 'rapor', `🖨 Rapor yazdırıldı (${user}, iş #${out.jobId})`);
-  return { jobId: out.jobId, bytes: pdf.length };
+  return { jobId: out.jobId, bytes: data.length, format };
 }
 
 export function maybePrintDaily(now = new Date()) {

@@ -29,3 +29,11 @@ test('the report renders to a PDF', async () => {
   const pdf = await renderReport();
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-'); assert.ok(pdf.length > 1500);
 });
+
+test('the report converts to PCL XL when Ghostscript exists (and the job says so)', async (t) => {
+  const { toPclXl, jobBody } = await import('../src/print.js');
+  let pxl; try { pxl = await toPclXl(await renderReport()); } catch { return t.skip('no ghostscript'); }
+  assert.ok(pxl.subarray(0, 40).toString('latin1').includes('PCL XL') || pxl.length > 1000);
+  assert.equal((await jobBody(await renderReport())).format, 'application/vnd.hp-PCLXL');
+  assert.ok(ippPrintJob(pxl, { uri: 'ipp://x', format: 'application/vnd.hp-PCLXL' }).includes('vnd.hp-PCLXL'));
+});
