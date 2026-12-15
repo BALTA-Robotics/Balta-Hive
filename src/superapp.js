@@ -4,6 +4,7 @@
 // Süper uygulamaya ulaşılamazsa öneri veritabanındaki kutuda bekler ve sonra tekrar denenir.
 import crypto from 'node:crypto';
 import * as store from './db.js';
+import { beep, setStatus } from './beep.js';
 
 const url = () => (process.env.SUPERAPP_URL || '').trim().replace(/\/+$/, '');
 const key = () => (process.env.SUPERAPP_HIVE_KEY || '').trim();
@@ -96,6 +97,7 @@ export function enqueueEmergency(groupJid, e) {
 export function resolveEmergency(id, note) {
   store.resolveEmergency(id, note);
   const row = store.getEmergency(id);
+  if (row && URGENT.has(row.severity)) beep('emergency-resolved');
   if (row) enqueueEmergency(row.group_jid, { ...row, status: 'cozuldu' });
 }
 
@@ -130,10 +132,24 @@ export async function flush(fetchImpl = fetch) {
 }
 
 export function startSuperapp(everyMs = 30_000) {
-  if (!enabled()) { console.log('[superapp] SUPERAPP_URL / SUPERAPP_HIVE_KEY yok: süper uygulamaya gönderim kapalı'); return; }
+  if (!enabled()) { setStatus('superapp', 'off'); console.log('[superapp] SUPERAPP_URL / SUPERAPP_HIVE_KEY yok: süper uygulamaya gönderim kapalı'); return; }
   console.log(`[superapp] öneriler ${url()} adresine gönderilecek`);
-  const tick = () => { try { maybeEnqueueDaily(); } catch (e) { console.error('[superapp] günlük özet:', e.message); } return flush(); };
-  const run = () => tick().then((r) => r.failed && console.warn('[superapp] gönderilemeyenler var, tekrar denenecek:', JSON.stringify(store.outboxCounts()))).catch((e) => console.error('[superapp]', e.message));
+  setStatus('superapp', 'ok');
+  // Sesli durum: art arda 3 turda hiçbir şey gönderilemezse bir kez "ulaşılamıyor" sesi, tekrar ulaşılınca bir kez "döndü" sesi (her turda değil).
+  let streak = 0, down = false;
+  const tick = async () => {
+    try { maybeEnqueueDaily(); } catch (e) { console.error('[superapp] günlük özet:', e.message); }
+    const r = await flush();
+    if (r.failed > 0 && r.sent === 0) {
+      streak++;
+      console.warn('[superapp] gönderilemeyenler var, tekrar denenecek:', JSON.stringify(store.outboxCounts()));
+      if (streak >= 3 && !down) { down = true; setStatus('superapp', 'fail'); beep('sync-fail'); }
+    } else if (r.sent > 0 || r.failed === 0) {
+      streak = 0;
+      if (down) { down = false; setStatus('superapp', 'ok'); beep('sync-ok'); }
+    }
+  };
+  const run = () => tick().catch((e) => console.error('[superapp]', e.message));
   setInterval(run, everyMs);
   setTimeout(run, 5000);
 }

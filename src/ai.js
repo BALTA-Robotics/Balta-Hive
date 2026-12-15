@@ -5,6 +5,7 @@ import { calendarText, parseDeadline, dueString, cleanDue, dueLabel, nowParts } 
 import { z } from 'zod';
 import * as store from './db.js';
 import * as superapp from './superapp.js';
+import { beep } from './beep.js';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -884,7 +885,7 @@ export function adminPrepass(messages) {
 // Analiz sonucunu veritabanına uygular, yapılanların listesini döner
 export function apply(groupJid, u) {
   const done = [];
-  for (const e of u.emergencies_new) { const id = store.addEmergency(groupJid, e); superapp.enqueueEmergency(groupJid, { id: Number(id), title: e.title, severity: e.severity, status: 'acik' }); done.push(['acil', `🚨 ${e.title} — ${e.detail}`]); }
+  for (const e of u.emergencies_new) { const id = store.addEmergency(groupJid, e); superapp.enqueueEmergency(groupJid, { id: Number(id), title: e.title, severity: e.severity, status: 'acik' }); if (e.severity === 'kritik') beep('emergency-critical'); else if (e.severity === 'yuksek') beep('emergency-high'); done.push(['acil', `🚨 ${e.title} — ${e.detail}`]); }
   for (const e of u.emergencies_resolved) { superapp.resolveEmergency(e.id, e.note); done.push(['cozuldu', `✅ Acil #${e.id} çözüldü: ${e.note}`]); }
   for (const s of u.status_updates) { store.upsertStatus(groupJid, s); done.push(['durum', `${s.subject}: ${s.state}`]); }
   for (const s of u.stock_updates) { store.applyStock(s); done.push(['stok', `${s.item} (${s.change}${s.quantity != null ? ' ' + s.quantity : ''})`]); }

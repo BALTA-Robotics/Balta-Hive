@@ -83,6 +83,7 @@ fi
 if [ "$FORCE" = 1 ]; then rm -f "$STATE/failed-$NEW"; elif [ -e "$STATE/failed-$NEW" ]; then exit 0; fi
 
 # ------------------------------------------------------------------------------------------------ go
+beep update-start
 if [ "$OLD" = "$NEW" ]; then say "update: re-installing $(short "$OLD") (forced)"; else say "update: $(short "$OLD") -> $(short "$NEW")"; fi
 PREV_MODULES="$REPO/node_modules.previous"
 rm -rf "$PREV_MODULES"
@@ -97,7 +98,7 @@ roll_back() {
     $SYSTEMCTL daemon-reload
     $SYSTEMCTL restart "$SERVICE"
     record "rolled back to $(short "$OLD") ($reason)"
-    beep fail
+    beep update-fail
     exit 1
 }
 
@@ -123,6 +124,10 @@ if [ -f "$REPO/balta.service" ] && [ -f "/etc/systemd/system/$SERVICE.service" ]
     sed "s#__USER__#$(stat -c %U "$REPO")#; s#__DIR__#$REPO#" "$REPO/balta.service" > "$STATE/unit.new" && cp "$STATE/unit.new" "/etc/systemd/system/$SERVICE.service"
     say "update: the service unit changed and was re-installed"
 fi
+# The sound program is part of the repository: when the update changed it, the installed copy follows (deploy/setup-beep.sh put it there the first time).
+if [ -f "$REPO/deploy/hive-beep" ] && [ -x "$BEEP" ] && ! cmp -s "$REPO/deploy/hive-beep" "$BEEP"; then
+    install -m 755 "$REPO/deploy/hive-beep" "$BEEP" && say "update: hive-beep was updated"
+fi
 $SYSTEMCTL daemon-reload
 
 say "update: restarting $SERVICE on the new version"
@@ -141,5 +146,5 @@ fi
 rm -rf "$PREV_MODULES"
 record "updated to $(short "$NEW")"
 say "update: now running $(short "$NEW")"
-beep up
+beep update-ok
 exit 0

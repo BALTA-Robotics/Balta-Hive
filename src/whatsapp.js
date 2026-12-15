@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import pino from 'pino';
 import path from 'node:path';
 import QRCode from 'qrcode';
+import { waState } from './beep.js';
 import * as store from './db.js';
 
 const AUTH_DIR = path.join(process.env.BALTA_DATA_DIR || path.resolve('data'), 'wa-auth');
@@ -84,6 +85,7 @@ export async function startWhatsApp({ onMessage, onCatchUp }) {
     const { connection, lastDisconnect, qr } = u;
     if (qr) {
       wa.status = 'qr_bekleniyor';
+      waState('qr');
       if (pairPhone && !sock.authState.creds.registered && !pairingRequested) {
         pairingRequested = true;
         try {
@@ -96,6 +98,7 @@ export async function startWhatsApp({ onMessage, onCatchUp }) {
     }
     if (connection === 'open') {
       wa.status = 'bagli'; wa.qr = null; wa.pairingCode = null;
+      waState('linked');
       wa.me = sock.user?.id;
       store.setSetting('last_seen', String(Date.now()));
       console.log('[WA] Bağlandı:', wa.me);
@@ -106,6 +109,7 @@ export async function startWhatsApp({ onMessage, onCatchUp }) {
       if (code === DisconnectReason.loggedOut) {
         // Hesap sahibi telefonundan Balta'yı kaldırdı: tüm izinler, PIN ve ham mesajlar silinir.
         wa.status = 'cikis_yapildi';
+        waState('logout');
         store.resetOwner();
         fs.rmSync(AUTH_DIR, { recursive: true, force: true });
         console.error('[WA] Oturum hesap sahibi tarafından kapatıldı. İzinler sıfırlandı; yeni QR hazırlanıyor.');
@@ -113,6 +117,7 @@ export async function startWhatsApp({ onMessage, onCatchUp }) {
         return;
       }
       wa.status = 'yeniden_baglaniyor';
+      waState('lost');
       console.warn('[WA] Bağlantı koptu, yeniden bağlanılıyor... kod:', code);
       setTimeout(() => startWhatsApp({ onMessage, onCatchUp }).catch(console.error), 3000);
     }

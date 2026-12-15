@@ -22,9 +22,13 @@ cat > "$T/npm" <<'SH'
 echo "npm $*" >> "$FAKE_LOG"
 mkdir -p node_modules && echo "$(git rev-parse --short HEAD)" > node_modules/.installed
 SH
-chmod +x "$T/systemctl" "$T/npm"
+cat > "$T/beep" <<'SH'
+#!/bin/sh
+echo "$1" >> "$FAKE_BEEPS"
+SH
+chmod +x "$T/systemctl" "$T/npm" "$T/beep"
 
-export FAKE_LOG="$T/calls.log" FAKE_DOWN="$T/down" FAKE_CRASH_ON="$T/crash-on" FAKE_REPO="$T/work"
+export FAKE_BEEPS="$T/beeps.log" FAKE_LOG="$T/calls.log" FAKE_DOWN="$T/down" FAKE_CRASH_ON="$T/crash-on" FAKE_REPO="$T/work"
 git -c init.defaultBranch=main init -q --bare "$T/origin.git"
 git clone -q "$T/origin.git" "$T/work" 2>/dev/null
 cd "$T/work" && git config user.email t@t && git config user.name t && git checkout -q -b main 2>/dev/null
@@ -40,7 +44,7 @@ mkdir -p node_modules && echo v1 > node_modules/.installed
 git clone -q "$T/origin.git" "$T/dev" 2>/dev/null && (cd "$T/dev" && git config user.email t@t && git config user.name t)
 push() { (cd "$T/dev" && git pull -q origin main 2>/dev/null; eval "$1"; git add -A && git commit -qm "$2" && git push -q origin main); }
 
-run() { : > "$FAKE_LOG"; BALTA_REPO="$T/work" BALTA_STATE="$T/state" BALTA_STAY_UP=0 BALTA_HEALTH_URL=none BEEP=/nonexistent SYSTEMCTL="$T/systemctl" NPM="$T/npm" sh "$T/work/deploy/update.sh" "$@" > "$T/out.log" 2>&1; }
+run() { : > "$FAKE_LOG"; : > "$FAKE_BEEPS"; BALTA_REPO="$T/work" BALTA_STATE="$T/state" BALTA_STAY_UP=0 BALTA_HEALTH_URL=none BEEP="$T/beep" SYSTEMCTL="$T/systemctl" NPM="$T/npm" sh "$T/work/deploy/update.sh" "$@" > "$T/out.log" 2>&1; }
 head_of() { git -C "$T/work" rev-parse --short HEAD; }
 
 run
@@ -49,6 +53,8 @@ check "nothing new: no restart, nothing touched" '! grep -q restart "$FAKE_LOG" 
 push "echo \"console.log('v2')\" > src/index.js" v2
 run
 check "a new commit is pulled and Hive restarted" 'grep -q "restart balta" "$FAKE_LOG" && grep -q v2 "$T/work/src/index.js" && grep -q "updated to" "$T/state/last"'
+check "the update says so: start, then ok" '[ "$(cat "$FAKE_BEEPS")" = "update-start
+update-ok" ]'
 check "packages are not reinstalled when only code changed" '! grep -q "^npm" "$FAKE_LOG"'
 check "the data folder and .env are untouched" '[ "$(cat "$T/work/data/wa-session")" = session ] && [ "$(cat "$T/work/.env")" = PANEL_PASSWORD=x ]'
 
@@ -56,6 +62,7 @@ GOOD=$(head_of)
 push "echo 'this is not (valid js' > src/index.js" broken
 run
 check "a commit that does not parse is rolled back" '[ "$(head_of)" = "$GOOD" ] && grep -q "rolled back" "$T/state/last"'
+check "...and the failure is announced" 'grep -qx update-fail "$FAKE_BEEPS"'
 check "...and Hive is restarted on the old version" 'grep -q "restart balta" "$FAKE_LOG"'
 run
 check "...and a failed commit is not tried again" '! grep -q restart "$FAKE_LOG"'
@@ -72,6 +79,11 @@ check "a changed lockfile reinstalls the packages" 'grep -q "^npm ci" "$FAKE_LOG
 check "the old packages snapshot is cleaned up after a good update" '[ ! -d "$T/work/node_modules.previous" ]'
 
 GOOD4=$(head_of)
+# the sound program travels with the repository: a changed deploy/hive-beep replaces the installed copy
+push "mkdir -p deploy; echo '#!/bin/sh' > deploy/hive-beep; echo 'echo new >> \"\$FAKE_BEEPS\"' >> deploy/hive-beep" beep-v2
+run
+check "an updated hive-beep replaces the installed one" 'cmp -s "$T/work/deploy/hive-beep" "$T/beep" && grep -q "hive-beep was updated" "$T/out.log"'
+printf '#!/bin/sh\necho "$1" >> "$FAKE_BEEPS"\n' > "$T/beep"; GOOD4=$(head_of)
 push "echo '{\"lock\":3}' > package-lock.json; echo 'syntax error here (' > src/index.js" v5-bad
 run
 check "a rollback after an install brings the old packages back" '[ "$(head_of)" = "$GOOD4" ] && [ -f "$T/work/node_modules/.installed" ] && [ ! -d "$T/work/node_modules.previous" ]'

@@ -242,3 +242,23 @@ Testler: `npm test` (güncelleyici, sahte bir git deposu ve sahte `systemctl` il
 ve her akşam (`SUPERAPP_DAILY_HOUR`, İstanbul saati, varsayılan 21) o günün özetini gönderir (yeni / çözülen acil başlıkları, alınanlar, azalan stok, mesaj sayısı).
 **Kritik ve yüksek acil durumlar** beklemeden gider (süper uygulama bunları yetkililere bildirim olarak yollar; kapanışları da aynı kayıt üzerinden gider), orta olanlar sadece akşam özetinde yer alır.
 Mesaj metni hiçbir zaman gönderilmez. Süper uygulamaya ulaşılamazsa kayıtlar sırada bekler ve sonra tekrar denenir. Yön yalnızca Hive → süper uygulamadır.
+
+## Sesler (ekransız sunucu)
+
+Sunucunun ekranı yok; PC hoparlörü (konsol zili) üzerinden konuşur. Kural: **yükselen ses = iyi, alçalan ses = kötü, hızlı iki sesli siren = acil.**
+Kurulum (bir kez, sonrasında `deploy/hive-beep` kendini güncelleyiciyle yeniler): `sudo bash deploy/setup-beep.sh`. Hepsini dinlemek: `sudo hive-beep demo`. Açıklama: `hive-beep help`.
+
+| Olay | Ses |
+|---|---|
+| Açılış / kapanış | yükselen / alçalan 4 nota |
+| **Açılıştan ~45 sn sonra rapor** | her parça için bir ses, sırayla: 1 ağ, 2 ollama, 3 balta, 4 WhatsApp, 5 süper uygulama. Kısa yüksek bip = tamam, uzun alçak nota = sorun (WhatsApp için: QR gerekiyor). Sonda yükselen = hepsi iyi, alçalan = bir sorun var |
+| Wi-Fi bağlandı / koptu | iki nota yukarı / aşağı |
+| balta ya da ollama başladı / kötü durdu | kısa yükselen çift / yavaş alçalan minör |
+| WhatsApp QR bekliyor | üç hızlı tiz bip (QR okunana kadar 15 dakikada bir tekrar) |
+| WhatsApp bağlandı / koptu (yeniden deniyor) / hesap kapattı | parlak 5 nota / alçak çift / uzun alçak notalar (QR gerek) |
+| Acil (yüksek / kritik) | hızlı iki sesli siren, 4 / 10 tur. Çözülünce sakin alçak-yüksek |
+| Süper uygulamaya ulaşılamıyor / yeniden ulaşıldı | tiz-alçak-tiz-alçak / yükselen üç |
+| Güncelleme başladı / bitti / geri alındı | iki tik / yükselen beş / yavaş alçalan dört |
+| Disk %90, bellek <400 MB ya da sıcaklık ≥90 °C | altı notalık uyarı (sorun geçene kadar bir kez) |
+
+Sessiz saatler: `hive-beep mute` (sadece acil, servis çökmesi, uyarı ve başarısız güncelleme çalar), `hive-beep unmute`. `setup-beep.sh --ssh-login` her SSH girişinde bir tik ekler (varsayılan kapalı).

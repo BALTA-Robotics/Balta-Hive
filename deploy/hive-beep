@@ -1,0 +1,149 @@
+#!/bin/sh
+# hive-beep <event>: the headless Hive server talks through the PC speaker (the console bell) because it has no display.
+# Every sound is a short melody; the shape tells the meaning: RISING = good / came up, FALLING = went down / bad, FAST ALTERNATING = urgent.
+#   hive-beep help     the legend       hive-beep demo    plays every sound once, with its name       hive-beep report   the status report (see below)
+#   hive-beep mute | unmute             quiet hours: only urgent sounds (emergencies, a service down, a warning, a failed update) still play
+# Needs root (it writes to the console); run as the service user it asks sudo (deploy/setup-beep.sh adds a rule for exactly this command).
+[ "$(id -u)" = 0 ] || [ -n "${HIVE_BEEP_NOROOT:-}" ] || exec sudo -n "$0" "$@"
+
+[ -r "${HIVE_BEEP_CONF:-/etc/hive-beep.conf}" ] && . "${HIVE_BEEP_CONF:-/etc/hive-beep.conf}"   # HIVE_STATUS_FILE=... (written by deploy/setup-beep.sh)
+EVENT=${1:-help}
+STATE=${HIVE_BEEP_STATE:-/run/hive-beep}
+TTY=${HIVE_BEEP_TTY:-/dev/tty0}
+STATUS=${HIVE_STATUS_FILE:-/home/balta/Balta-Hive/data/status.env}
+MUTE=${HIVE_MUTE_FILE:-/etc/hive-beep.mute}
+SLEEP=${HIVE_BEEP_SLEEP:-sleep}
+mkdir -p "$STATE" 2>/dev/null
+
+# notes (Hz)
+C4=262; G4=392; Ab4=415; A4=440; E4=330; F4=349; C5=523; E5=659; G5=784; A5=880; B5=988; C6=1047; E6=1319; G6=1568
+
+# n FREQ MS  : one tone, then a short gap
+n() {
+    printf '\033[10;%s]\033[11;%s]\a' "$1" "$2" >> "$TTY" 2>/dev/null
+    t=$(($2 + 45))
+    $SLEEP "$((t / 1000)).$(printf '%03d' $((t % 1000)))"
+}
+rest() { $SLEEP "$1"; }
+restore() { printf '\033[10;750]\033[11;125]' >> "$TTY" 2>/dev/null; }
+
+urgent() { case "$1" in emergency-critical | emergency-high | svc-down | warn | update-fail) return 0 ;; esac; return 1; }
+now() { date +%s; }
+uptime_s() { cut -d. -f1 /proc/uptime 2>/dev/null || echo 9999; }
+
+play() {
+    case "$1" in
+        boot)               n $C5 90; n $E5 90; n $G5 90; n $C6 220 ;;                     # the PC has started: rising arpeggio
+        shutdown)           n $C6 90; n $G5 90; n $E5 90; n $C5 260 ;;                     # shutting down: falling arpeggio
+        net-up)             n $E5 80; n $A5 140 ;;                                         # Wi-Fi connected
+        net-down)           n $A4 120; n $E4 260 ;;                                        # Wi-Fi lost
+        svc-up | up | ok)   n $G5 90; n $C6 160 ;;                                         # a service started
+        svc-down | fail)    n $C5 300; n $Ab4 300; n $F4 600 ;;                            # a service stopped badly: slow falling minor
+        wa-qr)              n $A5 70; n $A5 70; n $A5 70 ;;                                # WhatsApp wants the QR code scanned (triplet, repeats every 15 min)
+        wa-ok)              n $C5 70; n $E5 70; n $G5 70; n $C6 70; n $E6 200 ;;           # WhatsApp connected: bright run up
+        wa-lost)            n $G4 160; n $E4 320 ;;                                        # WhatsApp connection dropped (retrying)
+        wa-logout)          n $E4 400; n $E4 400; n $C4 700 ;;                             # WhatsApp was unlinked: it needs the QR again
+        emergency-critical) i=0; while [ $i -lt 10 ]; do n $G6 110; n $C6 110; i=$((i + 1)); done ;;   # siren, long
+        emergency-high)     i=0; while [ $i -lt 4 ]; do n $E6 120; n $A5 120; i=$((i + 1)); done ;;     # siren, short
+        emergency-resolved) n $C5 100; n $G5 220 ;;                                        # an emergency was closed: calm
+        sync-fail | alert)  n $A5 120; n $E4 200; n $A5 120; n $E4 200 ;;                  # the superapp cannot be reached (alert = old name)
+        sync-ok)            n $E5 80; n $A5 80; n $C6 200 ;;                               # the superapp is reachable again
+        update-start)       n $C5 60; n $C5 60 ;;                                          # an update has begun (two ticks)
+        update-ok)          n $C5 80; n $G5 80; n $C6 80; n $G5 80; n $C6 260 ;;           # updated and running
+        update-fail)        n $C5 250; n $Ab4 250; n $F4 250; n $C4 700 ;;                 # the update failed and was rolled back
+        ssh-login)          n $E6 40 ;;                                                    # someone logged in over SSH (opt-in)
+        warn)               n $G5 150; n $C5 150; n $G5 150; n $C5 150; n $G5 150; n $C5 300 ;;  # disk / memory / temperature warning
+        tick | ping)        n 750 100 ;;
+        *) return 1 ;;
+    esac
+    restore
+    return 0
+}
+
+help_text() {
+    cat <<'TXT'
+Rising = good, falling = bad, fast alternating = urgent.
+  boot                 rising arpeggio, then ~45 s later the REPORT (below)
+  shutdown             falling arpeggio
+  net-up / net-down    two notes up / two notes down (Wi-Fi)
+  svc-up / svc-down    short up pair / slow falling minor (balta, ollama)
+  wa-qr                three quick high pings: scan the WhatsApp QR (repeats every 15 min)
+  wa-ok                bright five-note run: WhatsApp connected
+  wa-lost / wa-logout  low pair (retrying) / long low notes (unlinked, needs the QR again)
+  emergency-high       fast two-tone siren x4;   emergency-critical  the same, x10 (always plays)
+  emergency-resolved   calm low-high
+  sync-fail / sync-ok  high-low-high-low (superapp unreachable) / rising three (back)
+  update-start         two ticks;  update-ok  rising five;  update-fail  slow falling four
+  warn                 six alternating mid notes (disk, memory or temperature)
+REPORT after boot, one tone per part in this order: 1 network, 2 ollama, 3 balta, 4 WhatsApp, 5 superapp.
+  high short beep = ok, long low note = not ok (WhatsApp "not ok" = needs the QR); superapp is skipped when it is not set up.
+  Then a closing chime: rising = everything ok, falling = something is not.
+Quiet hours: hive-beep mute (only emergencies, a service down, warnings and a failed update still play); hive-beep unmute.
+TXT
+}
+
+status_value() { sed -n "s/^$1=//p" "$STATUS" 2>/dev/null | tail -n 1; }
+
+report() {
+    bad=0
+    tick() { if [ "$1" = ok ]; then n $A5 80; else n $E4 380; bad=1; fi; rest 0.25; }
+    gw=$(ip route 2>/dev/null | awk '/^default/ {print $3; exit}')
+    if [ -n "$gw" ] && ping -c1 -W2 "$gw" >/dev/null 2>&1; then tick ok; else tick bad; fi
+    if systemctl is-active --quiet ollama && curl -s -m 3 -o /dev/null http://127.0.0.1:11434/api/version; then tick ok; else tick bad; fi
+    if systemctl is-active --quiet balta; then tick ok; else tick bad; fi
+    if [ "$(status_value whatsapp)" = linked ]; then tick ok; else tick bad; fi
+    case "$(status_value superapp)" in ok) tick ok ;; fail) tick bad ;; *) : ;; esac
+    rest 0.3
+    if [ "$bad" = 0 ]; then n $G5 100; n $C6 250; else n $E5 150; n $Ab4 150; n $F4 400; fi
+    restore
+}
+
+health() {   # run by hive-beep-health.timer: warns once per problem until it clears
+    check() {   # name, is_bad
+        if [ "$2" = 1 ]; then [ -e "$STATE/warn-$1" ] || { : > "$STATE/warn-$1"; WARN=1; }; else rm -f "$STATE/warn-$1"; fi
+    }
+    WARN=0
+    use=$(df --output=pcent / 2>/dev/null | tail -n 1 | tr -dc '0-9')
+    check disk "$([ "${use:-0}" -ge 90 ] && echo 1 || echo 0)"
+    avail=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo 2>/dev/null)
+    check mem "$([ "${avail:-9999}" -lt 400 ] && echo 1 || echo 0)"
+    hot=0
+    for z in /sys/class/thermal/thermal_zone*/temp; do [ -r "$z" ] && [ "$(cat "$z")" -ge 90000 ] && hot=1; done
+    check temp "$hot"
+    [ "$WARN" = 1 ] && exec "$0" warn
+    return 0
+}
+
+case "$EVENT" in
+    help | -h | --help) help_text; exit 0 ;;
+    demo)
+        for e in boot shutdown net-up net-down svc-up svc-down wa-qr wa-ok wa-lost wa-logout emergency-high emergency-critical emergency-resolved sync-fail sync-ok update-start update-ok update-fail warn; do
+            echo "$e"; play "$e"; sleep 1.4
+        done
+        exit 0 ;;
+    mute) : > "$MUTE"; echo "muted (urgent sounds still play)"; exit 0 ;;
+    unmute) rm -f "$MUTE"; echo "unmuted"; exit 0 ;;
+    health) health; exit 0 ;;
+esac
+
+# ---- one sound at a time: a second one waits for the first (but not for long)
+exec 9>"$STATE/lock"
+command -v flock >/dev/null 2>&1 && { flock -w 90 9 || exit 0; }
+
+if [ "$EVENT" = report ]; then report; exit 0; fi
+
+# quiet hours: only the urgent ones
+if [ -e "$MUTE" ] && ! urgent "$EVENT"; then exit 0; fi
+# a restart caused by an update, and the Wi-Fi / services of a fresh boot, are covered by their own sounds / the report
+case "$EVENT" in
+    svc-up | up) q=$(cat "$STATE/quiet-until" 2>/dev/null || echo 0); [ "$(now)" -lt "$q" ] && exit 0; [ "$(uptime_s)" -lt 90 ] && exit 0 ;;
+    net-up) [ "$(uptime_s)" -lt 60 ] && exit 0 ;;
+    update-start) echo $(($(now) + 120)) > "$STATE/quiet-until" ;;
+esac
+# the same sound is not repeated within a few seconds (a flapping link), except the urgent ones
+if ! urgent "$EVENT" && [ -z "${HIVE_BEEP_FORCE:-}" ]; then
+    last=$(cat "$STATE/last-$EVENT" 2>/dev/null || echo 0)
+    [ $(($(now) - last)) -lt "${HIVE_BEEP_COOLDOWN:-8}" ] && exit 0
+    now > "$STATE/last-$EVENT"
+fi
+play "$EVENT" || { echo "hive-beep: unknown event '$EVENT' (hive-beep help)" >&2; exit 2; }
