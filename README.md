@@ -262,3 +262,10 @@ Kurulum (bir kez, sonrasında `deploy/hive-beep` kendini güncelleyiciyle yenile
 | Disk %90, bellek <400 MB ya da sıcaklık ≥90 °C | altı notalık uyarı (sorun geçene kadar bir kez) |
 
 Sessiz saatler: `hive-beep mute` (sadece acil, servis çökmesi, uyarı ve başarısız güncelleme çalar), `hive-beep unmute`. `setup-beep.sh --ssh-login` her SSH girişinde bir tik ekler (varsayılan kapalı).
+
+## Rapor yazdırma
+
+Panelde (ana sayfa) **Raporu aç (PDF)** ve **Raporu yazdır** düğmeleri çıkar (yazdırma sadece Admin / Workshop Admin). Rapor tek sayfa A4: açık acil durumlar, alınacaklar, az/biten stok, açık işler (geciken kırmızı), bugün yapılanlar. Ham mesaj metni girmez.
+Kurulum: `.env` içine `PRINTER_URL=ipp://192.168.1.191/ipp/print` (HP Color LaserJet MFP M183fw; PDF'i doğrudan basar, sürücü gerekmez). Türkçe harfler için `fonts-dejavu-core` yüklü olmalı.
+İsteğe bağlı: `PRINT_DAILY_HOUR=18` her gün o saatten sonra bir rapor otomatik basar (boşsa kapalı).
+Komut satırı: `npm run report -- --check` (yazıcı kuru deneme, kağıt basmaz), `--pdf dosya.pdf`, `--print [--copies 2]`.

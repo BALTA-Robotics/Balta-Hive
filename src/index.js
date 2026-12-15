@@ -1,6 +1,7 @@
 // Balta - ana giriş noktası
 import 'dotenv/config';
 import * as store from './db.js';
+import { maybePrintDaily } from './print.js';
 import { analyze, apply, warmUp, PROVIDER, BATCH_LIMIT } from './ai.js';
 import { startWhatsApp } from './whatsapp.js';
 import { startWeb } from './web.js';
@@ -64,4 +65,5 @@ await startWhatsApp({ onMessage, onCatchUp: () => setTimeout(processPending, 200
 setInterval(processPending, BATCH_SECONDS * 1000);
 startSuperapp();
 warmUp();
+setInterval(() => { try { maybePrintDaily(); } catch (e) { console.error('[yazıcı]', e.message); } }, 60_000);
 console.log('[Balta] Çalışıyor. Mesajlar geldiği anda otomatik işlenir.');

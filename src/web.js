@@ -10,6 +10,7 @@ import { parseDeadline, dueString, cleanDue, dueLabel } from './tarih.js';
 import { wa, refreshGroups } from './whatsapp.js';
 import { validateOutput, trainingRecord, askBalta } from './ai.js';
 import fs from 'node:fs';
+import { renderReport, printReport, printEnabled } from './print.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -349,6 +350,13 @@ button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:8px;backgr
     res.json({ admins: store.listWaAdmins(), senders: store.knownSenders() });
   });
 
+  // Rapor: GET = PDF önizleme/indirme (kağıt harcamaz), POST = yazıcıya gönder (sadece Admin / Workshop Admin, yukarıdaki yetki kapısı)
+  app.get('/api/report.pdf', async (req, res) => { res.type('application/pdf').set('Content-Disposition', 'inline; filename="balta-rapor.pdf"').send(await renderReport()); });
+  app.get('/api/report/printer', (req, res) => res.json({ enabled: printEnabled() }));
+  app.post('/api/report/print', async (req, res) => {
+    try { res.json({ ok: true, ...(await printReport({ copies: Number(req.body?.copies) || 1, user: req.user?.name || 'panel' })) }); }
+    catch (e) { res.status(500).json({ error: e.message }); }
+  });
   app.post('/api/process-now', async (req, res) => { await processPending(); res.json({ ok: true }); });
 
   const port = Number(process.env.PORT || 8080);

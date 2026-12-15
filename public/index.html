@@ -222,6 +222,7 @@
 
   <div data-p="panel" class="ust">
     <section id="ozet"></section>
+    <section id="rapor" class="hidden"><a class="btn" href="/api/report.pdf" target="_blank">📄 Raporu aç (PDF)</a> <button class="btn" onclick="raporYaz()">🖨 Raporu yazdır</button> <span id="rapormsg" style="margin-left:8px;color:var(--mut,#999)"></span></section>
     <section id="sor"><h2>💬 Balta'ya sor</h2>
       <form id="sorform" onsubmit="event.preventDefault(); sor()"><input id="soru" maxlength="400" placeholder="örn. kaç tane NEO motor var? bu hafta ne yapılacak?" autocomplete="off"><button class="btn">Sor</button></form>
       <div id="sorcevap" class="sub">Kayıtlara bakarak cevap verir, hiçbir şeyi değiştirmez.</div>
@@ -272,6 +273,13 @@ const dueInfo = (due) => {
   const label = `${GUN[new Date(y, mo - 1, dd).getDay()]} ${dd} ${AY[mo - 1]}${tm ? ' ' + tm : ''}`;
   return { late: ms < 0, soon: ms >= 0 && days <= 1, text: `⏰ ${label} · ${rel}` };
 };
+async function raporYaz() {
+  const m = document.getElementById('rapormsg'); m.textContent = 'Gönderiliyor…';
+  const r = await fetch('/api/report/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  const j = await r.json().catch(() => ({}));
+  m.textContent = r.ok ? `Yazıcıya gönderildi (iş #${j.jobId}).` : (j.error || 'Yazdırılamadı.');
+}
+fetch('/api/report/printer').then((r) => r.json()).then((j) => { if (j.enabled) document.getElementById('rapor').classList.remove('hidden'); }).catch(() => {});
 async function sor() {
   const q = $('#soru').value.trim(); if (!q) return;
   const box = $('#sorcevap'); box.className = 'bekle'; box.textContent = '🧠 Düşünüyor...';
