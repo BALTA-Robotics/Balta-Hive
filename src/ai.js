@@ -255,10 +255,17 @@ const letters = (w) => lc(w).replace(/[^\p{L}]/gu, '');
 // Kök: 'borusu'->'boru', 'gazı'->'gaz', 'su'->'su'
 const stem = (w) => { const x = letters(w); return x.length > 4 ? x.slice(0, 4) : x.length === 4 ? x.slice(0, 3) : x; };
 // Aynı ürün mü? ('Boy' ~ 'Boya' ~ 'Boyalar', 'Eldiven' ~ 'Eldivenler')
-const sameItem = (a, b) => {
+// Ürün adındaki sayılar ürünün parçasıdır: "M5 vida" ile "M6 vida" aynı şey değil (harf karşılaştırması rakamları atıyordu). İki adın da sayısı varsa aynı olmalı.
+const numsOf = (x) => (lc(x).match(/\d+(?:[.,]\d+)?/g) || []).join(',');
+// "-lı/-li/-lu/-lü/-sız/-siz..." eki ürünü değiştirir: "fiberli" (fiberli somun) ≠ "fiber". Çoğul/hal ekleri (ler, lar, ı, a...) değiştirmez.
+const MEANING_TAIL = /^(l[ıiuü]|[sş][ıiuü]z)/u;
+export const sameItem = (a, b) => {
   const A = letters(a), B = letters(b);
   if (!A || !B) return false;
+  const nA = numsOf(a), nB = numsOf(b);
+  if (nA && nB && nA !== nB) return false;
   if (A === B) return true;
+  { const [short, long] = A.length <= B.length ? [A, B] : [B, A]; if (long.startsWith(short) && MEANING_TAIL.test(long.slice(short.length))) return false; }
   // Yazım hatası toleransı: "tornavda" ~ "tornavida", "cimento" ~ "çimento"
   const fA = fold(A), fB = fold(B);
   if (fA === fB) return true;

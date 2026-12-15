@@ -46,3 +46,17 @@ test('stock and list questions are answered straight from the superapp copy, nev
   assert.match(listeCevabi('alınacaklar neler', buy, 0), /henüz alınamadı/);
   assert.equal(listeCevabi('yapılacaklar neler', buy, at), null);
 });
+
+test('item matching keeps numbers and meaning suffixes apart, but still merges plurals and typos', async () => {
+  const { sameItem } = await import('../src/ai.js');
+  assert.equal(sameItem('m5 fiberli', 'm5 fiber'), false, '"fiberli" is another product than "fiber"');
+  assert.equal(sameItem('M5 vida', 'M6 vida'), false, 'the number is part of the name');
+  assert.equal(sameItem('20x40 profil', '20x20 profil'), false);
+  assert.equal(sameItem('m5 fiberli somun', 'M5 Fiberli Somun'), true);
+  assert.equal(sameItem('Eldiven', 'Eldivenler'), true);
+  assert.equal(sameItem('Boy', 'Boya'), true);
+  assert.equal(sameItem('tornavda', 'tornavida'), true);
+  assert.equal(sameItem('çimento', 'cimento'), true);
+  assert.equal(sameItem('M6 vidalar', 'M6 vida'), true, 'plurals still merge when the numbers agree');
+  assert.equal(sameItem('Boya', 'Boyalı'), false);
+});
