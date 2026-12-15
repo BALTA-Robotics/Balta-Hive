@@ -181,20 +181,22 @@ function findOllama() {
     : ['/usr/local/bin/ollama', '/usr/bin/ollama', 'ollama'];
   return cands.find((p) => !path.isAbsolute(p) || fs.existsSync(p));
 }
-// Açılışta modeli belleğe al (boş istek): ilk gerçek mesaj soğuk başlangıç beklemesin. Hata olursa sessizce geçer.
+// Açılışta modeli belleğe al VE her mesajda tekrarlanan uzun yönerge bloğunu (~1800 token) bir kez işlet: bu CPU'da o blok ~3 dakika sürer, sonraki mesajlar
+// onu Ollama'nın önbelleğinden alır (6-15 sn). Boş bir istek sadece modeli yükler, yönergeyi ısıtmaz; bu yüzden sahte bir mesajı gerçek yoldan geçiriyoruz.
 export async function warmUp() {
   if (PROVIDER !== 'ollama' || process.env.OLLAMA_WARMUP === '0') return;
   try {
     await ensureOllama();
     const t = Date.now();
-    await fetch(`${OLLAMA_URL}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: OLLAMA_MODEL, prompt: '', keep_alive: process.env.OLLAMA_KEEP_ALIVE || -1, options: { num_ctx: Number(process.env.OLLAMA_CTX || 4096) } }) });
-    console.log(`[AI] model hazır (${((Date.now() - t) / 1000).toFixed(1)} sn)`);
+    if (SMART) await ollamaChat(SMART_SYSTEM, 'MESAJ (Balta): merhaba', SMART_SCHEMA, SMART_SHOTS, Number(process.env.OLLAMA_CTX || 8192));
+    else await ollamaChat(LOCAL_SYSTEM, 'AÇIK ACİL DURUMLAR:\n(yok)\n\nMESAJ (Balta): merhaba', LOCAL_SCHEMA);
+    console.log(`[AI] model ve yönerge hazır (${((Date.now() - t) / 1000).toFixed(0)} sn)`);
   } catch (e) { console.warn('[AI] ısınma atlandı:', e.message); }
 }
 
 // Mecaz / geçmiş zaman / spor-eğlence bağlamı: "yangın gibi atmosfer", "dün maçta yangın vardı" acil değildir. Açık "acil/imdat/yardım" ifadesi varsa yine acil sayılır.
 const EXPLICIT_ALARM = /(?<!\p{L})(acil|imdat|yard[ıi]m|hemen gel|yeti[şs]in)/u;
-const FIGURATIVE = /((yang[ıi]n|patlama|bomba|felaket|savaş|kıyamet) gibi|kadar sıcak|maç|mac[ıi]|turnuva|konser|film|dizi|oyun|şaka|espri|dün|geçen (hafta|sene|yıl|gün)|ge[çc]en|oldu(ydu| ki)|vard[ıi]\b|atmosfer|goller?|gol\b)/u;
+const FIGURATIVE = /((yang[ıi]n|patlama|bomba|felaket|savaş|kıyamet) gibi|tam bir (patlama|bomba|yangın|felaket)|eğlen|harika|muhteşem|kadar sıcak|maç|mac[ıi]|turnuva|konser|film|dizi|oyun|şaka|espri|dün|geçen (hafta|sene|yıl|gün)|ge[çc]en|oldu(ydu| ki)|vard[ıi]\b|atmosfer|goller?|gol\b)/u;
 export const isFigurative = (t) => FIGURATIVE.test(t) && !EXPLICIT_ALARM.test(t);
 
 async function ensureOllama() {
