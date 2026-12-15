@@ -4,6 +4,7 @@
 import PDFDocument from 'pdfkit';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
+import http from 'node:http';
 import * as store from './db.js';
 import { beep } from './beep.js';
 
@@ -103,7 +104,7 @@ export function ippPrintJob(pdf, { uri, user = 'balta-hive', title = 'Balta Hive
     Buffer.from([2, 0]), be16(op), be32(1), Buffer.from([0x01]),
     str(0x47, 'attributes-charset', 'utf-8'), str(0x48, 'attributes-natural-language', 'en'), str(0x45, 'printer-uri', uri),
     str(0x42, 'requesting-user-name', user), str(0x42, 'job-name', title), str(0x49, 'document-format', format),
-    Buffer.from([0x02]), attr(0x21, 'copies', be32(Math.min(Math.max(copies, 1), 5))),
+    ...(copies > 1 ? [Buffer.from([0x02]), attr(0x21, 'copies', be32(Math.min(copies, 5)))] : []), // 1 kopya için hiç gönderilmez: bu yazıcı fazladan öznitelikte işi iptal ediyordu
     Buffer.from([0x03]), pdf,
   ]);
 }
@@ -122,12 +123,24 @@ export function parseIppResponse(buf) {
   return { status, ok: status < 0x0100, jobId, message };
 }
 
+// Bu yazıcı Content-Length'li IPP isteğindeki işi anında iptal ediyor ("aborted-by-system"); CUPS gibi parçalı (chunked) gönderim şart.
+export function ippPost(uri, body) {
+  const u = new URL(uri.replace(/^ipp/, 'http'));
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: u.hostname, port: u.port || 80, path: u.pathname, method: 'POST', timeout: 30_000, headers: { 'Content-Type': 'application/ipp', 'Transfer-Encoding': 'chunked', 'User-Agent': 'Balta-Hive/1 IPP/2.0' } }, (res) => {
+      const c = []; res.on('data', (d) => c.push(d)); res.on('end', () => { try { resolve(parseIppResponse(Buffer.concat(c))); } catch (e) { reject(new Error(`yazıcı yanıtı anlaşılamadı (HTTP ${res.statusCode})`)); } });
+    });
+    req.on('timeout', () => req.destroy(new Error('yazıcı zaman aşımı')));
+    req.on('error', reject);
+    req.write(body); req.end();
+  });
+}
+
 // Yazıcının kuru denemesi (Validate-Job): iş kabul edilir mi diye sorar, kağıt basmaz.
 export async function checkPrinter() {
   if (!printEnabled()) throw new Error('PRINTER_URL yok');
   const uri = printerUrl();
-  const res = await fetch(uri.replace(/^ipp/, 'http'), { method: 'POST', headers: { 'Content-Type': 'application/ipp' }, body: ippPrintJob(Buffer.alloc(0), { uri, op: 0x0004 }), signal: AbortSignal.timeout(15_000) });
-  return parseIppResponse(Buffer.from(await res.arrayBuffer()));
+  return ippPost(uri, ippPrintJob(Buffer.alloc(0), { uri, op: 0x0004 }));
 }
 
 // Bu HP yazıcının kendi PDF yorumlayıcısı (gömülü TrueType yazı tipi) işi "aborted-by-system" ile iptal ediyor. Ghostscript ile PCL XL'e çevirip gönderiyoruz:
@@ -155,8 +168,7 @@ export async function printReport({ copies = 1, user = 'balta-hive', force = fal
   const pdf = await renderReport();
   const uri = printerUrl();
   const { data, format } = await jobBody(pdf);
-  const res = await fetch(uri.replace(/^ipp/, 'http'), { method: 'POST', headers: { 'Content-Type': 'application/ipp' }, body: ippPrintJob(data, { uri, user, copies, format }), signal: AbortSignal.timeout(30_000) });
-  const out = parseIppResponse(Buffer.from(await res.arrayBuffer()));
+  const out = await ippPost(uri, ippPrintJob(data, { uri, user, copies, format }));
   if (!out.ok) { beep('warn'); throw new Error(`Yazıcı reddetti (0x${out.status.toString(16)}) ${out.message}`); }
   store.addLog(null, 'rapor', `🖨 Rapor yazdırıldı (${user}, iş #${out.jobId})`);
   return { jobId: out.jobId, bytes: data.length, format };
