@@ -84,3 +84,12 @@ test('a bought message finds the open to-buy row named in full, even if the mode
   assert.equal(openRowInText([{ id: 9, item: 'M5 fiber' }], '25 adet m5 fiberli alındı'), null, 'a -li tail is another product');
   assert.equal(openRowInText([{ id: 9, item: 'M6 alyan' }], 'beş tane m6 alyanlar alındı').id, 9, 'plain suffixes still match');
 });
+
+test('a bought message without a model quantity takes the amount from the message, else from the open row', async () => {
+  const { qtyInText } = await import('../src/ai.js');
+  assert.equal(qtyInText('çimentoyu aldım, 20 torba'), '20 torba');
+  assert.equal(qtyInText('25 adet m5 fiberli alındı'), '25 adet');
+  assert.equal(qtyInText('5 tane vida alındı'), '5 adet');
+  assert.equal(qtyInText('m6 alyan 5 adet, bant 3 koli alındı'), null, 'two amounts: cannot tell which is which');
+  assert.equal(qtyInText('çimentoyu aldım'), null);
+});

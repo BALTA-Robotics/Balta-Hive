@@ -5,7 +5,7 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test test/superapp.test.js test/beep.test.js test/figurative.test.js test/print.test.js test/sso.test.js test/bench.test.js && sh test/update.test.sh && sh test/hive-beep.test.sh",
+    "test": "node --test test/superapp.test.js test/beep.test.js test/figurative.test.js test/print.test.js test/sso.test.js test/bench.test.js test/ollama.test.js && sh test/update.test.sh && sh test/hive-beep.test.sh",
     "report": "node src/report-cli.js"
   },
   "type": "module",

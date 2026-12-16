@@ -7,6 +7,8 @@ import * as store from './db.js';
 import * as superapp from './superapp.js';
 import { beep } from './beep.js';
 import { spawn } from 'node:child_process';
+import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -216,25 +218,33 @@ async function ensureOllama() {
   }
 }
 
-async function ollamaChat(system, user, schema, shots = FEW_SHOT, ctx = null) {
+// Ollama'ya JSON gönderir, yanıt akışını (IncomingMessage) verir. Node'un fetch'i ilk yanıt baytını 5 dakikadan fazla beklemez; yavaş bir CPU'da soğuk başlayan
+// büyük bir model (ilk istemi okumak) 5 dakikayı aşabildiği için fetch yerine düz http kullanılır: bekleme sınırı yok.
+function postJson(url, body) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const req = (u.protocol === 'https:' ? https : http).request(u, { method: 'POST', headers: { 'Content-Type': 'application/json' } }, resolve);
+    req.setTimeout(0);
+    req.on('error', reject);
+    req.end(JSON.stringify(body));
+  });
+}
+
+export async function ollamaChat(system, user, schema, shots = FEW_SHOT, ctx = null) {
   await ensureOllama();
-  const res = await fetch(`${OLLAMA_URL}/api/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const res = await postJson(`${OLLAMA_URL}/api/chat`, {
       model: OLLAMA_MODEL,
-      stream: true, // Pi'de yanıt uzun sürebilir; akış sayesinde zaman aşımı olmaz
+      stream: true, // akış: cevap parça parça gelir
       format: schema,
       ...(process.env.OLLAMA_THINK === '0' ? { think: false } : {}), // Qwen3 gibi "düşünen" modellerde düşünmeyi kapatır (aksi halde her mesaj çok yavaş)
       keep_alive: process.env.OLLAMA_KEEP_ALIVE || -1, // model bellekte kalır: sessiz saatlerden sonra ilk mesaj ~3 dk beklemesin
       options: { temperature: 0, num_ctx: ctx || Number(process.env.OLLAMA_CTX || 8192) },
       messages: [{ role: 'system', content: system }, ...shots, { role: 'user', content: user }],
-    }),
   }).catch((e) => { throw new Error(`Ollama'ya ulaşılamadı (${OLLAMA_URL}): ${e.message}`); });
-  if (!res.ok) throw new Error(`Ollama hatası ${res.status}: ${await res.text()}`);
+  if (res.statusCode < 200 || res.statusCode >= 300) { let t = ''; for await (const c of res) t += c; throw new Error(`Ollama hatası ${res.statusCode}: ${t.slice(0, 300)}`); }
   let out = '', buf = '';
   const decoder = new TextDecoder();
-  for await (const chunk of res.body) {
+  for await (const chunk of res) {
     buf += decoder.decode(chunk, { stream: true });
     let nl;
     while ((nl = buf.indexOf('\n')) >= 0) {
@@ -278,6 +288,12 @@ export const sameItem = (a, b) => {
 const singular = (name) => { const w = name.trim().split(/\s+/); const last = w.pop(); w.push(last.length > 5 ? last.replace(/(ler|lar)$/u, '') : last); return cap(w.join(' ')); };
 const UNIT = '(kamyon|t[ıi]r|araba|torba|koli|paket|adet|kg|kilo|gram|litre|lt|metre|mt|kutu|[çc]uval|ton|top|rulo|[şs]i[şs]e|bidon|palet|teneke|kova|tane|metrek[üu]p|m3|m2)';
 const NUM = '(\\d+(?:[.,]\\d+)?)';
+// Mesajda TEK bir "20 torba / 5 adet" miktarı varsa onu verir ("20 torba"); birden fazlaysa hangisinin hangi ürüne ait olduğu belli olmaz: null.
+export const qtyInText = (text) => {
+  const all = [...lc(text || '').matchAll(new RegExp(`${NUM}\\s*${UNIT}(?![\\p{L}])`, 'gu'))];
+  return all.length === 1 ? `${all[0][1].replace(',', '.')} ${all[0][2] === 'tane' ? 'adet' : all[0][2]}` : null;
+};
+
 // Birim denetimi: model "beş tane"yi "5 topu" yapabiliyor. Birim bilinen bir birim değilse ya da mesajda hiç geçmiyorsa 'adet' olur; 'tane' = 'adet'.
 // "beş tane m6 alyan alındı": model adı "m6"ya kısaltsa bile, mesajda tamamı geçen açık bir alınacak satırı varsa o satır kastedilmiştir (en çok kelimeli olan).
 export const openRowInText = (rows, text) => {
@@ -533,7 +549,7 @@ async function analyzeLocal(groupJid, messages) {
     if (BOUGHT.test(t)) {
       for (const p of toBuyOpen) {
         if (t.split(/[^\p{L}]+/u).some((w) => sameItem(w, p.item)) && !u.bought.some((x) => same(x.item, p.item))) {
-          u.bought.push({ item: p.item, quantity: null, person: m.sender, note: null });
+          u.bought.push({ item: p.item, quantity: qtyInText(t) ?? p.quantity ?? null, person: m.sender, note: null }); // miktar: mesajdaki tek miktar, yoksa alınacaklar satırındaki
         }
       }
     }
