@@ -1,18 +1,18 @@
-// Sesli bildirim: ekranı olmayan sunucu, PC hoparlöründen (konsol zili) konuşur. Sesin kendisi deploy/hive-beep betiğindedir (kök yetkisi ister, sudo kuralı
-// deploy/setup-beep.sh ile kurulur). Burada sadece "ne oldu" söylenir; betik yoksa ya da HIVE_BEEP=0 ise hiçbir şey olmaz.
-// Ayrıca data/status.env dosyasına durumu yazar: açılış raporu (hive-beep report) WhatsApp ve süper uygulama durumunu buradan okur.
+// Sesli bildirim: ekranı olmayan sunucu, PC hoparlöründen (konsol zili) konuşur. Sesin kendisi balta-beep programındadır (ayrı depo: BALTA-Robotics/balta-beep;
+// kök yetkisi ister, sudo kuralını onun install.sh'si kurar). Burada sadece "ne oldu" söylenir; program yoksa ya da BALTA_BEEP=0 ise hiçbir şey olmaz.
+// Eski ad hive-beep ve HIVE_BEEP_* değişkenleri de çalışır. Ayrıca data/status.env dosyasına durumu yazar: açılış raporu (balta-beep report) WhatsApp ve süper uygulama durumunu buradan okur.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const BIN = () => process.env.HIVE_BEEP_BIN || '/usr/local/bin/hive-beep';
+const BIN = () => process.env.BALTA_BEEP_BIN || process.env.HIVE_BEEP_BIN || (fs.existsSync('/usr/local/bin/balta-beep') ? '/usr/local/bin/balta-beep' : '/usr/local/bin/hive-beep');
 const FILE = () => path.join(process.env.BALTA_DATA_DIR || path.resolve('data'), 'status.env');
 
 export function beep(name) {
-  if (process.env.HIVE_BEEP === '0' || !fs.existsSync(BIN())) return false;
+  if (process.env.BALTA_BEEP === '0' || process.env.HIVE_BEEP === '0' || !fs.existsSync(BIN())) return false;
   try {
-    const viaSudo = process.getuid?.() !== 0 && process.env.HIVE_BEEP_SUDO !== '0';
-    const child = viaSudo ? spawn('sudo', ['-n', BIN(), name], { stdio: 'ignore', detached: true }) : spawn(BIN(), [name], { stdio: 'ignore', detached: true, env: { ...process.env, HIVE_BEEP_NOROOT: '1' } });
+    const viaSudo = process.getuid?.() !== 0 && process.env.BALTA_BEEP_SUDO !== '0' && process.env.HIVE_BEEP_SUDO !== '0';
+    const child = viaSudo ? spawn('sudo', ['-n', BIN(), name], { stdio: 'ignore', detached: true }) : spawn(BIN(), [name], { stdio: 'ignore', detached: true, env: { ...process.env, BALTA_BEEP_NOROOT: '1', HIVE_BEEP_NOROOT: '1' } });
     child.on('error', () => {});
     child.unref();
     return true;

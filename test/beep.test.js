@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hive-beep-test-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'balta-beep-test-'));
 const log = path.join(dir, 'beeps.log');
 const fake = path.join(dir, 'fake-beep');
 fs.writeFileSync(fake, `#!/bin/sh\necho "$1" >> ${log}\n`, { mode: 0o755 });
-process.env.HIVE_BEEP_BIN = fake;
-process.env.HIVE_BEEP_SUDO = '0';
+process.env.BALTA_BEEP_BIN = fake;
+process.env.BALTA_BEEP_SUDO = '0';
 process.env.BALTA_DATA_DIR = path.join(dir, 'data');
 process.env.SUPERAPP_URL = 'https://app.example/api/v1';
 process.env.SUPERAPP_HIVE_KEY = 'k';
@@ -46,13 +46,27 @@ test('the status file keeps every key and rewrites only the one that changed', (
   assert.equal(lines.filter((l) => l.startsWith('updated=')).length, 1);
 });
 
-test('no sound program or HIVE_BEEP=0 means silence and no error', () => {
-  process.env.HIVE_BEEP = '0';
+test('no sound program or BALTA_BEEP=0 means silence and no error', () => {
+  process.env.BALTA_BEEP = '0';
+  assert.equal(beepMod.beep('wa-ok'), false);
+  delete process.env.BALTA_BEEP;
+  process.env.HIVE_BEEP = '0'; // the old name still switches it off
   assert.equal(beepMod.beep('wa-ok'), false);
   delete process.env.HIVE_BEEP;
-  process.env.HIVE_BEEP_BIN = path.join(dir, 'missing');
+  process.env.BALTA_BEEP_BIN = path.join(dir, 'missing');
   assert.equal(beepMod.beep('wa-ok'), false);
+  process.env.BALTA_BEEP_BIN = fake;
+});
+
+test('the old HIVE_BEEP_BIN variable still points at the program', async () => {
+  delete process.env.BALTA_BEEP_BIN;
   process.env.HIVE_BEEP_BIN = fake;
+  process.env.HIVE_BEEP_SUDO = '0';
+  process.env.BALTA_BEEP_SUDO = '0';
+  assert.equal(beepMod.beep('wa-ok'), true);
+  assert.deepEqual(await played(), ['wa-ok']); // also clears the log for the next test
+  delete process.env.HIVE_BEEP_BIN; delete process.env.HIVE_BEEP_SUDO;
+  process.env.BALTA_BEEP_BIN = fake;
 });
 
 test('closing a critical or high emergency makes the calm sound; a medium one is silent', async () => {

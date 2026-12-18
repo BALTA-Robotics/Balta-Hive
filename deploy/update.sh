@@ -35,7 +35,9 @@ STAY_UP=${BALTA_STAY_UP:-20}
 SYSTEMCTL=${SYSTEMCTL:-systemctl}
 NPM=${NPM:-npm}
 NODE=${NODE:-node}
-BEEP=${BEEP:-/usr/local/bin/hive-beep}
+# the sound program is its own project now (BALTA-Robotics/balta-beep, which updates itself); the old name hive-beep is a link to it
+BEEP=${BEEP:-/usr/local/bin/balta-beep}
+[ -x "$BEEP" ] || BEEP=/usr/local/bin/hive-beep
 
 as_owner() {
     OWNER=$(stat -c %U "$REPO" 2>/dev/null)
@@ -123,10 +125,6 @@ as_owner "$NODE" --check "$REPO/src/index.js" >"$STATE/check.log" 2>&1 || { tail
 if [ -f "$REPO/balta.service" ] && [ -f "/etc/systemd/system/$SERVICE.service" ] && [ "$OLD" != "$NEW" ] && as_owner git diff --name-only "$OLD" "$NEW" | grep -qx 'balta.service'; then
     sed "s#__USER__#$(stat -c %U "$REPO")#; s#__DIR__#$REPO#" "$REPO/balta.service" > "$STATE/unit.new" && cp "$STATE/unit.new" "/etc/systemd/system/$SERVICE.service"
     say "update: the service unit changed and was re-installed"
-fi
-# The sound program is part of the repository: when the update changed it, the installed copy follows (deploy/setup-beep.sh put it there the first time).
-if [ -f "$REPO/deploy/hive-beep" ] && [ -x "$BEEP" ] && ! cmp -s "$REPO/deploy/hive-beep" "$BEEP"; then
-    install -m 755 "$REPO/deploy/hive-beep" "$BEEP" && say "update: hive-beep was updated"
 fi
 $SYSTEMCTL daemon-reload
 

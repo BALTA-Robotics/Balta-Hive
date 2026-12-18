@@ -233,7 +233,7 @@ sudo sh deploy/update.sh --force        # yeni bir şey olmasa da yeniden kur (b
 ```
 
 Hangi depoyu / dalı izleyeceği, kopyanın `origin` ve bulunduğu dal olur (kendi fork'unuzu izletmek için `git remote set-url origin ...`). Ayarlar: `/etc/default/balta-update`
-(`BALTA_BRANCH`, `BALTA_STAY_UP`, `BALTA_HEALTH_URL`). Bilgisayarda `/usr/local/bin/hive-beep` varsa güncelleme sonucunda kısa bir bip çalar.
+(`BALTA_BRANCH`, `BALTA_STAY_UP`, `BALTA_HEALTH_URL`). Bilgisayarda `/usr/local/bin/balta-beep` (ya da eski adı `hive-beep`) varsa güncelleme sonucunda kısa bir bip çalar.
 Testler: `npm test` (güncelleyici, sahte bir git deposu ve sahte `systemctl` ile denenir).
 
 ## Süper uygulamaya gönderim
@@ -246,7 +246,9 @@ Mesaj metni hiçbir zaman gönderilmez. Süper uygulamaya ulaşılamazsa kayıtl
 ## Sesler (ekransız sunucu)
 
 Sunucunun ekranı yok; PC hoparlörü (konsol zili) üzerinden konuşur. Kural: **yükselen ses = iyi, alçalan ses = kötü, hızlı iki sesli siren = acil.**
-Kurulum (bir kez, sonrasında `deploy/hive-beep` kendini güncelleyiciyle yeniler): `sudo bash deploy/setup-beep.sh`. Hepsini dinlemek: `sudo hive-beep demo`. Açıklama: `hive-beep help`.
+Ses programı artık ayrı bir depodur: **[BALTA-Robotics/balta-beep](https://github.com/BALTA-Robotics/balta-beep)** (eski adı `hive-beep`; eski ad bir bağlantı olarak çalışmaya devam eder, kendi kendini günceller). Kurulum (bir kez):
+`sudo git clone https://github.com/BALTA-Robotics/balta-beep /opt/balta-beep && sudo bash /opt/balta-beep/install.sh --user balta --watch "ollama balta" --status-file $PWD/data/status.env --checks "service:ollama+url:http://127.0.0.1:11434/api/version service:balta status:whatsapp=linked optional:superapp=ok"`.
+Eski `hive-beep` kuruluysa `--migrate-hive` eklenir. Hepsini dinlemek: `sudo balta-beep demo`. Açıklama: `balta-beep help`.
 
 | Olay | Ses |
 |---|---|
@@ -261,7 +263,7 @@ Kurulum (bir kez, sonrasında `deploy/hive-beep` kendini güncelleyiciyle yenile
 | Güncelleme başladı / bitti / geri alındı | iki tik / yükselen beş / yavaş alçalan dört |
 | Disk %90, bellek <400 MB ya da sıcaklık ≥90 °C | altı notalık uyarı (sorun geçene kadar bir kez) |
 
-Sessiz saatler: `hive-beep mute` (sadece acil, servis çökmesi, uyarı ve başarısız güncelleme çalar), `hive-beep unmute`. `setup-beep.sh --ssh-login` her SSH girişinde bir tik ekler (varsayılan kapalı).
+Sessiz saatler: `balta-beep mute` (sadece acil, servis çökmesi, uyarı ve başarısız güncelleme çalar), `balta-beep unmute`. `install.sh --ssh-login` her SSH girişinde bir tik ekler (varsayılan kapalı).
 
 ## Rapor yazdırma
 

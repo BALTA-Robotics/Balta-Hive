@@ -102,7 +102,7 @@ button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:8px;backgr
       return res.status(401).type('html').send(loginPage('Kullanıcı adı veya şifre yanlış.', req.body?.u));
     }
     loginFails.delete(ip);
-    res.setHeader('Set-Cookie', `balta_oturum=${makeSession(user)}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Strict`);
+    res.setHeader('Set-Cookie', `balta_oturum=${makeSession(user)}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Lax`);
     res.redirect(303, '/');
   });
   // Süper uygulama ile giriş (ayarlıysa). Şifreyle giriş yedek olarak her zaman çalışır.
@@ -118,17 +118,17 @@ button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:8px;backgr
     try {
       const u = await finishLogin({ code: req.query.code, state: req.query.state, cookieState: getCookie(req, 'balta_sso'), error: req.query.error });
       store.addLog(null, 'yetki', `🔐 ${u.name} süper uygulama ile giriş yaptı (${store.ROLES[u.role]})`);
-      res.setHeader('Set-Cookie', [clear, `balta_oturum=${makeSession({ sso: true, name: u.name, role: u.role })}; Max-Age=${SSO_HOURS * 3600}; Path=/; HttpOnly; SameSite=Strict`]);
+      res.setHeader('Set-Cookie', [clear, `balta_oturum=${makeSession({ sso: true, name: u.name, role: u.role })}; Max-Age=${SSO_HOURS * 3600}; Path=/; HttpOnly; SameSite=Lax`]); // Lax, NOT Strict: bu yanıt süper uygulamadan gelen bir yönlendirme zincirinin parçası; Strict çerez zincirdeki sonraki istekte (/) gönderilmez ve kullanıcı giriş sayfasına geri atılır
       res.redirect(303, '/');
     } catch (e) {
       if (!(e instanceof SsoError)) console.error('[sso]', e);
-      else if (!e.user) console.warn('[sso]', e.message);
+      else console.warn('[sso]', e.user ? 'refused:' : 'failed:', e.message); // kullanıcıya gösterilen sebepler de günlüğe düşer
       res.setHeader('Set-Cookie', clear);
       res.status(e instanceof SsoError && e.user ? 403 : 502).type('html').send(loginPage(e instanceof SsoError ? e.message : 'Giriş sırasında beklenmeyen bir hata oldu.'));
     }
   });
   app.post('/cikis', (req, res) => {
-    res.setHeader('Set-Cookie', 'balta_oturum=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict');
+    res.setHeader('Set-Cookie', 'balta_oturum=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax');
     res.json({ ok: true });
   });
   // Giriş sayfasındaki logo şifresiz görünsün

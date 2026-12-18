@@ -115,6 +115,10 @@ test('through the real panel: login button, redirect, callback sets a session, t
     assert.equal(cb.status, 303);
     const session = cookieOf(cb);
     assert.match(session, /balta_oturum=/);
+    // the callback is the end of a redirect chain that started on the superapp: a Strict cookie is not sent on the next hop (/) and the browser lands back on the login page
+    const setCookie = (cb.headers.getSetCookie?.() || []).join('\n');
+    assert.match(setCookie, /balta_oturum=[^;]+;[^\n]*SameSite=Lax/);
+    assert.ok(!/balta_oturum=[^;]+;[^\n]*SameSite=Strict/.test(setCookie));
     const me = await (await fetch(`${base}/api/state`, { headers: { cookie: session } })).json();
     assert.deepEqual(me.me, { name: 'Ayşe Y', role: 'workshop_admin', main: false });
     assert.equal((await fetch(`${base}/api/report/print`, { method: 'POST', headers: { cookie: session, 'Content-Type': 'application/json' }, body: '{}' })).status, 500, 'control role passes the permission gate (no printer set here)');

@@ -79,11 +79,7 @@ check "a changed lockfile reinstalls the packages" 'grep -q "^npm ci" "$FAKE_LOG
 check "the old packages snapshot is cleaned up after a good update" '[ ! -d "$T/work/node_modules.previous" ]'
 
 GOOD4=$(head_of)
-# the sound program travels with the repository: a changed deploy/hive-beep replaces the installed copy
-push "mkdir -p deploy; echo '#!/bin/sh' > deploy/hive-beep; echo 'echo new >> \"\$FAKE_BEEPS\"' >> deploy/hive-beep" beep-v2
-run
-check "an updated hive-beep replaces the installed one" 'cmp -s "$T/work/deploy/hive-beep" "$T/beep" && grep -q "hive-beep was updated" "$T/out.log"'
-printf '#!/bin/sh\necho "$1" >> "$FAKE_BEEPS"\n' > "$T/beep"; GOOD4=$(head_of)
+GOOD4=$(head_of)
 push "echo '{\"lock\":3}' > package-lock.json; echo 'syntax error here (' > src/index.js" v5-bad
 run
 check "a rollback after an install brings the old packages back" '[ "$(head_of)" = "$GOOD4" ] && [ -f "$T/work/node_modules/.installed" ] && [ ! -d "$T/work/node_modules.previous" ]'
